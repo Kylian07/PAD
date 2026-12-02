@@ -46,7 +46,10 @@ if TRAINING_DONE and TEST_USED:
         g = _test_ds.gallery_dict.get(name, []) or q
         loader = DataLoader(ImageDataset(q + g, val_tf), batch_size=ecfg.TEST.IMS_PER_BATCH, shuffle=False,
                             num_workers=4, collate_fn=val_collate_fn)
-        ev_off, ev_glob = R1_mAP_eval(len(q), max_rank=50, feat_norm=True), R1_mAP_eval(len(q), max_rank=50, feat_norm=True)
+        # The official evaluator breaks on galleries smaller than max_rank (quick-mode subsets only); the query's own
+        # image is removed from its gallery, hence len(g) - 1. Full-size test sets are unaffected (max_rank stays 50).
+        mr = max(1, min(50, len(g) - 1))
+        ev_off, ev_glob = R1_mAP_eval(len(q), max_rank=mr, feat_norm=True), R1_mAP_eval(len(q), max_rank=mr, feat_norm=True)
         t0, checked = time.time(), False
         with torch.no_grad():
             for img, pid, camid, _, _, _ in loader:
@@ -62,7 +65,8 @@ if TRAINING_DONE and TEST_USED:
                 ev_off.update((f_official, pid, camid)); ev_glob.update((f_global, pid, camid))
         cmc, mAP, mINP, *_ = ev_off.compute()
         cmc_g, mAP_g, mINP_g, *_ = ev_glob.compute()
-        RESULTS[name] = {"mAP": 100 * mAP, "mINP": 100 * mINP, "R1": 100 * cmc[0], "R5": 100 * cmc[4], "R10": 100 * cmc[9],
+        RESULTS[name] = {"mAP": 100 * mAP, "mINP": 100 * mINP, "R1": 100 * cmc[0], "R5": 100 * cmc[min(4, len(cmc) - 1)],
+                         "R10": 100 * cmc[min(9, len(cmc) - 1)],
                          "global_token": {"mAP": 100 * mAP_g, "mINP": 100 * mINP_g, "R1": 100 * cmc_g[0]},
                          "num_query": len(q), "num_gallery": len(g), "ids": STATS.get(name, (None,))[0]}
         print(f"[eval] {name:18s} mAP {100 * mAP:5.1f}  mINP {100 * mINP:5.1f}  R1 {100 * cmc[0]:5.1f}  "
