@@ -288,6 +288,54 @@ for name in TRAIN_DATASETS + TEST_DATASETS:
     else:
         print(f"[data] {name:18s} -> not found (skipped)")
 
+def _dataset_roots():
+    """Top folder of every attached Kaggle input (/kaggle/input/<slug> or /kaggle/input/datasets/<user>/<slug>)."""
+    roots = []
+    for d in ALL_INPUT_DIRS:
+        rel = osp.relpath(d, INPUT_ROOT).split(os.sep)
+        if (rel[0] == "datasets" and len(rel) == 3) or (rel[0] not in ("datasets", ".") and len(rel) == 1):
+            roots.append(d)
+    return sorted(roots)
+
+
+def _tree(d, depth=3, max_entries=8, indent="      "):
+    try:
+        entries = sorted(os.listdir(d))
+    except OSError:
+        return
+    for e in entries[:max_entries]:
+        p = osp.join(d, e)
+        print(f"{indent}{e}{'/' if osp.isdir(p) else ''}")
+        if osp.isdir(p) and depth > 1:
+            _tree(p, depth - 1, max_entries, indent + "  ")
+    if len(entries) > max_entries:
+        print(f"{indent}... ({len(entries)} entries)")
+
+
+def _sample_targets(root, n=3):
+    """Real locations of a few files under a prepared root (they are symlinks into /kaggle/input)."""
+    out = [osp.realpath(root)]
+    for dp, dn, fn in os.walk(root, followlinks=False):
+        for d in dn:
+            if osp.islink(osp.join(dp, d)):
+                out.append(osp.realpath(osp.join(dp, d)))
+        out += [osp.realpath(osp.join(dp, f)) for f in fn[:n]]
+        if len(out) > 3 * n:
+            break
+    return out
+
+
+_used_roots = {osp.realpath(s) for s in list(DATA_OVERRIDES.values()) + [_WR.get("root")] if s}
+for _r in PREPARED.values():
+    _used_roots.update(_sample_targets(_r))
+print("\nattached Kaggle inputs:")
+for _r in _dataset_roots():
+    _used = any(u == osp.realpath(_r) or u.startswith(osp.realpath(_r) + os.sep) for u in _used_roots)
+    print(f"   {'used   ' if _used else 'NOT USED'}  {_r}")
+    if not _used:
+        print("      (layout not recognised; first levels shown below. Set DATA_OVERRIDES[...] to the right folder)")
+        _tree(_r)
+
 TRAIN_USED = [d for d in TRAIN_DATASETS if d in PREPARED]
 TEST_USED = [d for d in TEST_DATASETS if d in PREPARED]
 assert len(TRAIN_USED) >= 2, f"OG-ReID needs at least two training categories; found {TRAIN_USED}"
