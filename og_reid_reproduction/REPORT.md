@@ -79,3 +79,29 @@ These were checked by running the official code (CPU harness with synthetic data
 About 55–58k training images per epoch; every image goes through ViT-B/16 at 256×256 with a backward pass. Rough
 estimate on 2× T4: 10–20 min per epoch, so 60 epochs need **about 1–2 Kaggle sessions**. The notebook prints a measured
 estimate after the first epoch and resumes automatically from the per-epoch checkpoint.
+
+## 7. Results of the first full Kaggle run (2× T4, 60 epochs, official settings)
+Training: VeRi-776 + Market-1501 + ATRW + iPanda-50 (from WildlifeReID-10k), **1,482 identities, 58,037 images,
+4 categories**, 0 shared identity labels. Batch 64 (32 + 32 per GPU) fits: peak 9.3 GiB of 14.6 GiB. 436 steps per
+epoch, about 7.5 min per epoch (13.8 min for the first, while the data cache warms up). **Total 7 h 36 min**, one
+session. Loss fell from 23.4 (epoch 1) to 1.1 (epoch 60); meta-test identity accuracy reached 98.6 %.
+
+Training data compared with the paper's Table 1: VeRi 576 / 37,715, Market 751 / 12,936 and ATRW 107 / 1,887 match
+**exactly**. iPanda-50 from WildlifeReID-10k: 48 IDs / 5,499 images (paper 35 / 5,209). VesselReID: missing.
+
+| Unseen test set | Our test split (IDs / images) | Paper split | Ours mAP / mINP / R1 | Paper mAP / mINP / R1 | Global token (diagnostic) mAP / R1 |
+|---|---|---|---|---|---|
+| LeopardID2022 | 383 / 1,464 | 130 / 2,673 | **20.4 / 7.0 / 60.2** | 24.7 / 9.2 / 61.9 | 20.4 / 60.1 |
+| GZGC | 448 / 1,608 | 529 / 1,409 | **35.8 / 16.7 / 60.3** | 14.2 / 7.1 / 25.2 | 37.4 / 61.7 |
+
+Reading the numbers:
+* **LeopardID2022: close to the paper.** R1 is within 1.7 points; mAP is 4.3 lower. Our split has about 3× more
+  identities with fewer images each, a different (and, for retrieval, harder) gallery.
+* **GZGC: much higher than the paper (+21.6 mAP, +35.1 R1).** This is almost certainly the test data, not the model.
+  WildlifeReID-10k's GZGC images are tightly cropped to the animal and its split differs from the authors', while
+  the original GZGC images are full field photos with background. So this number cannot be compared with Table 2.
+* **The global token is slightly better on GZGC** (+1.6 mAP) and equal on leopards. This is mild support for the
+  paper's statement that z^G should be used at inference rather than the category token the released code uses.
+* **University-1652 could not be used.** The Kaggle upload `hanahariri/university-1652` contains only the authors'
+  GitHub code (README, scripts), no images. The images are distributed by request to the University-1652 authors.
+* **ELPephants is not in WildlifeReID-10k**, so it was skipped.
