@@ -7,7 +7,7 @@ Discrimination for Multi-Modal Image Fusion* (Chen et al., IEEE TCSVT 36(6), 202
 * **Code.** The official repository (CrisT777-JN/DMFusion, mirrored at Kylian07/DMFusion) is embedded verbatim,
   with 2 small patches. `import clip` is served by an open_clip (PyPI) shim. No code is downloaded from GitHub.
 * **Data:**
-  * LLVIP from Kaggle;
+  * LLVIP from Hugging Face (`McCheng/LLVIP`) or an attached Kaggle copy;
   * MSRS, RoadScene and Harvard CT-MRI from an attached copy or from their original image releases;
   * degraded/clean training pairs synthesised in the notebook.
 * **Pipeline:**
