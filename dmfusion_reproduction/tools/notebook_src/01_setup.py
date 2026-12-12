@@ -39,8 +39,8 @@
 # **How to run.**
 # 1. *Accelerator → GPU T4 x2* and *Internet → On*. Internet is needed for the open_clip weights and the data
 #    downloads.
-# 2. *Add Input* → the LLVIP Kaggle dataset (next cell). MSRS, RoadScene and Harvard are downloaded from their
-#    original release pages if they are not attached.
+# 2. Nothing has to be attached: LLVIP comes from Hugging Face; MSRS, RoadScene and Harvard come from their original
+#    releases. Attached copies under `/kaggle/input` are used first.
 # 3. Smoke test with `RUN_MODE = "quick"` (≈ 15 min), then `RUN_MODE = "full"` and *Save Version → Save & Run All*.
 #
 # Every stage writes checkpoints to `/kaggle/working/runs`. If a run stops at the time limit, attach this notebook's
@@ -51,7 +51,7 @@
 #
 # | Paper dataset | Role here | Source | Notes |
 # |---|---|---|---|
-# | **LLVIP** (Jia et al., ICCVW 2021) | train 228 / test 160 | Kaggle [`monishshrivastava1/llvip-dataset`](https://www.kaggle.com/datasets/monishshrivastava1/llvip-dataset) (any copy with `infrared/` + `visible/` works) | 1280×1024; the 160 test pairs match Table VI ("LLVIP, 160 pairs") |
+# | **LLVIP** (Jia et al., ICCVW 2021) | train 228 / test 160 | Hugging Face [`McCheng/LLVIP`](https://huggingface.co/datasets/McCheng/LLVIP), downloaded automatically; or attach a Kaggle copy such as [`monishshrivastava1/llvip-dataset`](https://www.kaggle.com/datasets/monishshrivastava1/llvip-dataset) (any copy with `infrared/` + `visible/` works) | 1280×1024; the 160 test pairs match Table VI ("LLVIP, 160 pairs") |
 # | **MSRS** (Tang et al., Inf. Fusion 2022) | train 1,083 / test 188 | attached copy, else the dataset's GitHub release (`Linfeng-Tang/MSRS`, images only) | official train/test split; D = day, N = night |
 # | **RoadScene** (Xu et al., AAAI 2020) | train 180 / test 41 | attached copy, else `hanna-xu/RoadScene` (images only) | 221 pairs, `crop_LR_visible` + `cropinfrared` |
 # | **Harvard CT-MRI** (AANLIB) | train 160 / test 24 | attached copy, else `xianming-gu/Havard-Medical-Image-Fusion-Datasets` (images only) | its `MyDatasets/CT-MRI/test` split has exactly the paper's **24** test pairs |
@@ -74,7 +74,7 @@ import os
 import time
 T_NOTEBOOK_START = time.time()
 
-import csv, glob, json, math, random, shutil, subprocess, sys, urllib.request, zipfile
+import csv, glob, json, math, random, re, shutil, subprocess, sys, urllib.request, zipfile
 import os.path as osp
 from collections import Counter, defaultdict
 

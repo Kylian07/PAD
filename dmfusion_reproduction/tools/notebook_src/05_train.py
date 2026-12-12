@@ -10,37 +10,6 @@
 # | 2 | `train_dmf.py --stage 2` (= `train_main1.py`) | FusionGate + `decode_fi` → `F.pth` | Adam 1e-4, 500 epochs, batch 1 |
 
 # %%
-def run(cmd, env_extra=None):
-    env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONWARNINGS="ignore", **(env_extra or {}))
-    print("$", " ".join(cmd), flush=True)
-    p = subprocess.Popen(cmd, cwd=SRC_DIR, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    for line in p.stdout:
-        if "%|" in line and "it/s" in line:      # drop tqdm bars from library code
-            continue
-        print(line, end="", flush=True)
-    rc = p.wait()
-    if rc != 0:
-        raise RuntimeError(f"command failed with exit code {rc}")
-
-
-def launcher():
-    if NPROC > 1:
-        return [sys.executable, "-m", "torch.distributed.run", "--standalone", f"--nproc_per_node={NPROC}"]
-    return [sys.executable]
-
-
-def stage_done(stage):
-    ck = osp.join(RUNS, f"stage{stage}_ckpt.pth")
-    if not osp.exists(ck):
-        return False
-    c = torch.load(ck, map_location="cpu", weights_only=False)
-    return c["epoch"] + 1 >= c["epochs"]
-
-
-def hours_left():
-    return SESSION_HOURS - (time.time() - T_NOTEBOOK_START) / 3600
-
-
 D1, HAV = osp.join(DATA, "datasets1"), osp.join(DATA, "Havard-noise")
 CLS_CKPT = osp.join(RUNS, "best_cls_state.pth")
 

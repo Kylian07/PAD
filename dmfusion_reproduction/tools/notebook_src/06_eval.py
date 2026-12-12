@@ -19,100 +19,13 @@ OUT = osp.join(TMP, "outputs")     # ~2 GB of PNGs: kept out of the notebook out
 weights = osp.join(RUNS, "F.pth")
 can_eval = osp.exists(weights) and (stage_done(2) or EVAL_PARTIAL)
 print("evaluate:", can_eval)
-TEST_SETS = {}
-for k in ivif:
-    TEST_SETS[k] = osp.join(DATA, "test", k)
-if "Harvard" in PAIRS:
-    TEST_SETS["Harvard_PF"] = osp.join(DATA, "test", "Harvard_PF")
-    TEST_SETS["Harvard_CF"] = osp.join(DATA, "test", "Harvard_CF")
-for k in ivif:
-    TEST_SETS[f"syn_{k}"] = osp.join(DATA, "test_syn", k)
 if can_eval:
     run([sys.executable, "test_dmf.py", "--weights", weights, "--cls", CLS_CKPT, "--out", OUT, "--sets"]
         + [f"{k}={v}" for k, v in TEST_SETS.items()])
 
 # %%
-import dmf_metrics as M
-
-PAPER_T1 = {   # Table I, "Ours", direct fusion (DF)
-    "LLVIP": {"SD": 65.212, "AG": 11.375, "EN": 7.878, "SF": 34.740, "Nabf": 0.009},
-    "RoadScene": {"SD": 52.747, "AG": 8.876, "EN": 7.601, "SF": 19.541, "Nabf": 0.013},
-    "MSRS": {"SD": 45.392, "AG": 4.493, "EN": 7.149, "SF": 11.960, "Nabf": 0.010}}
-PAPER_T3 = {   # Table III, "Ours": practical (PF) and challenging (CF) scenarios
-    "Harvard_PF": {"SD": 81.989, "AG": 8.534, "EN": 5.747, "SF": 33.368, "Nabf": 0.031},
-    "Harvard_CF": {"SD": 85.796, "AG": 7.683, "EN": 4.515, "SF": 32.279, "Nabf": 0.036}}
-PAPER = {**PAPER_T1, **PAPER_T3}
-
-
-def y_channel_u8(rgb_u8):
-    a = rgb_u8.astype(np.float64)
-    return np.clip(np.round(0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]), 0, 255).astype(np.uint8)
-
-
-def _eval_one(job):
-    name, setdir, outdir = job
-    vi = np.asarray(Image.open(osp.join(setdir, "Vis", name)).convert("RGB"))
-    ir = np.asarray(Image.open(osp.join(setdir, "Inf", name)).convert("L"))
-    rows = []
-    fx = np.asarray(Image.open(osp.join(outdir, "fx", name)).convert("RGB"))
-    rows.append({"method": "DMFusion", "file": name, **M.fusion_metrics(ir, vi, fx)})
-    vy = M.rgb2gray_u8(vi).astype(np.float64)
-    rows.append({"method": "avg (baseline)", "file": name,
-                 **M.fusion_metrics(ir, vi, np.round((vy + ir) / 2).astype(np.uint8))})
-    rows.append({"method": "max (baseline)", "file": name,
-                 **M.fusion_metrics(ir, vi, np.maximum(vy, ir).astype(np.uint8))})
-    return rows
-
-
-def _restore_one(job):
-    name, setdir, outdir = job
-    from pytorch_msssim import ssim as _ssim
-    def t(a):
-        return torch.tensor(a, dtype=torch.float32)[None, None]
-    gv = y_channel_u8(np.asarray(Image.open(osp.join(setdir, "Vis_gt", name)).convert("RGB")))
-    gi = np.asarray(Image.open(osp.join(setdir, "Inf_gt", name)).convert("L"))
-    dv = y_channel_u8(np.asarray(Image.open(osp.join(setdir, "Vis", name)).convert("RGB")))
-    di = np.asarray(Image.open(osp.join(setdir, "Inf", name)).convert("L"))
-    rv = y_channel_u8(np.asarray(Image.open(osp.join(outdir, "vi", name)).convert("RGB")))
-    ri = np.asarray(Image.open(osp.join(outdir, "ir", name)).convert("L"))
-    r = {"file": name}
-    for tag, x, g in (("vis_input", dv, gv), ("vis_restored", rv, gv), ("ir_input", di, gi), ("ir_restored", ri, gi)):
-        r[f"{tag}_psnr"] = M.psnr(x, g)
-        r[f"{tag}_ssim"] = float(_ssim(t(x), t(g), data_range=255.0))
-    return r
-
-
 if can_eval:
-    t0 = time.time()
-    per_image = []
-    for k in TEST_SETS:
-        if k.startswith("syn_"):
-            continue
-        jobs = [(n, TEST_SETS[k], osp.join(OUT, k)) for n in sorted(os.listdir(osp.join(OUT, k, "fx")))]
-        for rows in run_pool(_eval_one, jobs):
-            for r in rows:
-                per_image.append({"dataset": k, **r})
-    PI = pd.DataFrame(per_image)
-    PI.to_csv(osp.join(RUNS, "metrics_per_image.csv"), index=False)
-    cols = ["SD", "AG", "EN", "SF", "Nabf", "Nabf_def", "MI", "SCD", "CC", "Qabf"]
-    MEAN = PI.groupby(["dataset", "method"])[cols].mean()
-    MEAN.to_csv(osp.join(RUNS, "metrics_mean.csv"))
-    print(f"metrics computed in {time.time()-t0:.0f}s")
-    rows = []
-    for k in [d for d in PAPER if d in MEAN.index.get_level_values(0)]:
-        ours = MEAN.loc[(k, "DMFusion")]
-        for m in ("SD", "AG", "EN", "SF", "Nabf"):
-            rows.append({"dataset": k, "metric": m + ("↓" if m == "Nabf" else "↑"), "paper": PAPER[k][m],
-                         "reproduced": round(float(ours[m]), 3),
-                         "Δ %": round(100 * (float(ours[m]) - PAPER[k][m]) / PAPER[k][m], 1),
-                         "avg baseline": round(float(MEAN.loc[(k, "avg (baseline)")][m]), 3),
-                         "max baseline": round(float(MEAN.loc[(k, "max (baseline)")][m]), 3)})
-    CMP = pd.DataFrame(rows)
-    CMP.to_csv(osp.join(RUNS, "paper_comparison.csv"), index=False)
-    print("\n=== Reproduced vs paper (Table I: DF on real test images; Table III: Harvard PF/CF) ===")
-    print(CMP.to_string(index=False))
-    print("\n=== All metrics (mean over test images) ===")
-    print(MEAN.round(4).to_string())
+    CMP, MEAN = fusion_tables(OUT, "", "Reproduced (trained here)")
 
 # %%
 if can_eval:

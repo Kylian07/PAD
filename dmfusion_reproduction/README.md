@@ -14,14 +14,22 @@ Discrimination for Multi-Modal Image Fusion* (Chen et al., IEEE TCSVT 36(6), 202
   * stage 0: degradation classifier (no script in the repo);
   * stage 1: restoration (`train_main0.py` loop);
   * stage 2: fusion (`train_main1.py` loop);
-  * evaluation: Python port of the repo's MATLAB metrics, compared with Tables I and III.
+  * evaluation: Python port of the repo's MATLAB metrics, compared with Tables I and III;
+  * the **authors' released weights** are evaluated on the same test images before training (direct check of the
+    paper's numbers).
 
 See [REPORT.md](REPORT.md) for the methodology, the code-vs-paper findings and how to read the results.
 
 ## Run
 1. Kaggle → New Notebook → *File → Import Notebook* → this `.ipynb`.
 2. *Settings*: **GPU T4 x2**, **Internet On**.
-3. *Add Input*: an LLVIP dataset, e.g. `monishshrivastava1/llvip-dataset`.
+3. Nothing has to be attached. The notebook downloads:
+   * LLVIP from Hugging Face (`McCheng/LLVIP`);
+   * MSRS, RoadScene and Harvard from their image releases;
+   * the authors' pretrained weights and "full datasets" from the Google Drive folders linked in the DMFusion
+     README.
+
+   Copies attached under `/kaggle/input` are used first.
 4. Run once with `RUN_MODE = "quick"` (about 15 min). Then set `RUN_MODE = "full"` and *Save Version → Save & Run
    All*.
 5. If a session stops at the limit, attach the notebook output as an input and run again: it resumes from

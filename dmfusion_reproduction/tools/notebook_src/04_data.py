@@ -1,8 +1,11 @@
 # %% [markdown]
 # ## Data: find or download, split, synthesise degradations
 #
-# Each dataset is first looked for under `/kaggle/input`, then downloaded from its original release as a ZIP of
-# **images**.
+# Each dataset is first looked for under `/kaggle/input`, then downloaded:
+# * MSRS, RoadScene and Harvard from their original releases (the GitHub repositories hold the images; a ZIP of
+#   images is downloaded);
+# * LLVIP from Hugging Face (`McCheng/LLVIP`). Archives are unpacked; a parquet export is converted to
+#   `visible/` + `infrared/` folders.
 #
 # **Degradation synthesis** (`dmf_degrade.py`; parameters are drawn per file from a fixed seed).
 #
@@ -115,8 +118,97 @@ def fetch(name, finder):
     return hit
 
 
+HF_SOURCES = {"LLVIP": "McCheng/LLVIP"}   # Hugging Face dataset repos (used if no attached copy is found)
+
+
+def _extract_archives(root):
+    import tarfile
+    for dp, _, fs in os.walk(root):
+        for f in fs:
+            p = osp.join(dp, f)
+            try:
+                if f.lower().endswith(".zip"):
+                    with zipfile.ZipFile(p) as z:
+                        z.extractall(dp)
+                elif f.lower().endswith((".tar", ".tar.gz", ".tgz")):
+                    with tarfile.open(p) as t:
+                        try:
+                            t.extractall(dp, filter="data")
+                        except TypeError:          # Python without extraction filters
+                            t.extractall(dp)
+                else:
+                    continue
+                os.remove(p)
+                print("[data]   extracted", f)
+            except Exception as e:
+                print("[data]   could not extract", f, repr(e)[:120])
+
+
+def _parquet_to_folders(root):
+    """HF parquet export -> visible/<split>/, infrared/<split>/ (image columns detected by name)."""
+    import io as _io
+    pqs = sorted(glob.glob(osp.join(root, "**", "*.parquet"), recursive=True))
+    if not pqs:
+        return
+    print(f"[data]   converting {len(pqs)} parquet file(s)")
+    for p in pqs:
+        split = "test" if re.search(r"test|val", osp.basename(p), re.I) else "train"
+        df = pd.read_parquet(p)
+        cols = {c.lower(): c for c in df.columns}
+        vis = next((cols[c] for c in cols if re.search(r"vis|rgb", c)), None)
+        ir = next((cols[c] for c in cols if re.search(r"ir|infra|thermal|lwir", c) and cols[c] != vis), None)
+        if vis is None or ir is None:
+            print("[data]   columns not recognised:", list(df.columns)); return
+        for d in ("visible", "infrared"):
+            os.makedirs(osp.join(root, "llvip_from_parquet", d, split), exist_ok=True)
+        for i, row in df.iterrows():
+            stem = None
+            for c in df.columns:
+                if c not in (vis, ir) and isinstance(row[c], str) and len(row[c]) < 80:
+                    stem = osp.splitext(osp.basename(row[c]))[0]; break
+            stem = stem or f"{osp.splitext(osp.basename(p))[0]}_{i:06d}"
+            for c, d in ((vis, "visible"), (ir, "infrared")):
+                v = row[c]
+                b = v.get("bytes") if isinstance(v, dict) else v
+                Image.open(_io.BytesIO(b)).save(osp.join(root, "llvip_from_parquet", d, split, stem + ".png"))
+
+
+def fetch_hf(name, finder):
+    hit = finder(INPUT_ROOT) if osp.isdir(INPUT_ROOT) else None
+    dst = osp.join(TMP, "raw", name)
+    if not hit and osp.isdir(dst):
+        hit = finder(dst)
+    if hit:
+        print(f"[data] {name}: {hit}")
+        return hit
+    if not (ALLOW_DOWNLOAD and name in HF_SOURCES):
+        print(f"[data] {name}: NOT FOUND (attach it as a Kaggle input)"); return None
+    try:
+        from huggingface_hub import snapshot_download
+    except ImportError:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "huggingface_hub"], check=True)
+        from huggingface_hub import snapshot_download
+    t0 = time.time()
+    print(f"[data] {name}: downloading Hugging Face dataset {HF_SOURCES[name]} ...", flush=True)
+    try:
+        snapshot_download(repo_id=HF_SOURCES[name], repo_type="dataset", local_dir=dst)
+    except Exception as e:
+        print(f"[data] {name}: Hugging Face download failed: {repr(e)[:300]}"); return None
+    _extract_archives(dst)
+    hit = finder(dst)
+    if not hit:
+        _parquet_to_folders(dst)
+        hit = finder(dst)
+    if not hit:
+        print(f"[data] {name}: downloaded, but no infrared/ + visible/ folders were found. Layout:")
+        for dp, dns, fs in list(os.walk(dst))[:25]:
+            print("   ", dp[len(dst):] or "/", f"{len(dns)} dirs, {len(fs)} files", fs[:3])
+    print(f"[data] {name}: {hit} ({time.time()-t0:.0f}s)")
+    return hit
+
+
 RAW = {"MSRS": fetch("MSRS", find_msrs), "RoadScene": fetch("RoadScene", find_roadscene),
-       "LLVIP": fetch("LLVIP", find_llvip), "Harvard": fetch("Harvard", find_harvard)}
+       "LLVIP": fetch_hf("LLVIP", find_llvip), "Harvard": fetch("Harvard", find_harvard)}
 
 # %%
 def pick_n(lst, n, salt):

@@ -33,6 +33,8 @@ Adaptive Discrimination for Multi-Modal Image Fusion*, IEEE TCSVT 36(6):8506–8
 | Stage 1 / stage 2 loops | `train_main0.py` / `train_main1.py` | reproduced line for line in `train_dmf.py`, plus DDP, resume, time limit, optional crops |
 | Test | `test_all.py` | `test_dmf.py`: same procedure, plus padding to a multiple of 32 |
 | Metrics | MATLAB toolbox in `Evaluation/` | `dmf_metrics.py`, a NumPy port, checked on closed-form cases |
+| Authors' released weights (Google Drive, README) | `best_cls.pth` (pickled object), `F.pth` (state dict) | `dmf_authors.py`: downloaded with `gdown`; the pickled classifier is read with a restricted unpickler (unknown `clip.model` classes become empty stubs, nothing is executed) and only its trained head is kept; evaluated on the same test sets before training |
+| Authors' "full datasets" (Google Drive, README) | folder linked in the README | listed and downloaded in full mode; every folder with `Vis/` + `Inf/` is evaluated as an extra test set with the authors' weights |
 
 ## 3. Data and the 1,491 / 389 split
 The paper gives only the totals. The notebook uses the reconstruction below, which adds up exactly and is
@@ -42,7 +44,7 @@ consistent with every number the paper states.
 |---|---|---|---|
 | MSRS | 1,083 | 188 | official train split (1,083) / seeded subset of the official test split (361) |
 | RoadScene | 180 | 41 | seeded split of the 221 pairs |
-| LLVIP | 228 | 160 | seeded subsets of LLVIP train/test; Table VI uses "LLVIP (160 pairs)" |
+| LLVIP | 228 | 160 | seeded subsets of LLVIP train/test (Hugging Face `McCheng/LLVIP` or an attached Kaggle copy); Table VI uses "LLVIP (160 pairs)" |
 | **Total** | **1,491** | **389** | |
 | Harvard CT-MRI | 160 | 24 | `MyDatasets/CT-MRI` split of the public mirror, whose test part has exactly 24 pairs |
 
@@ -167,5 +169,10 @@ its time share. The learning-rate rule is unchanged: constant for the first half
   * resume from the checkpoint with the running learning rate preserved.
 * Metric port checked on closed-form inputs (AG, SF, SD of a ramp) and on identity cases (Nabf = 0 when the fused
   image equals a source).
+* The authors'-weights path, with stand-in files: a pickled `LoraCLIP` whose CLIP comes from a fake `clip.model`
+  package is converted, and its head is recovered bit-exactly; then inference and comparison tables run. The
+  Hugging Face parquet → folder conversion was tested on a synthetic parquet. Google Drive and Hugging Face
+  themselves are not reachable from the development container, so the real downloads are first exercised on
+  Kaggle.
 * Not yet verified: the GPU run itself (speed, memory at full resolution in the paper protocol). Results will be
   added here after the Kaggle run.

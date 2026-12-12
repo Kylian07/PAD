@@ -83,6 +83,13 @@ def bcast_int(v, dev):
 def load_cls(path, dev):
     meta = torch.load(path, map_location="cpu", weights_only=False)
     m = make_classifier(len(meta["classes"]), lora=meta["lora"])
+    if meta.get("head_only"):     # authors' released classifier: trained head only (CLIP = same OpenAI weights)
+        res = m.load_state_dict(meta["state_dict"], strict=False)
+        assert not res.unexpected_keys and not [k for k in res.missing_keys if k.startswith(("fc1", "fc2"))]
+        m.to(dev).eval()
+        for p in m.parameters():
+            p.requires_grad = False
+        return m
     # strict=False: the released LoraCLIP registers its (unused) LoRA modules under dotted names such as
     # "transformer.resblocks.0.attn.out_proj", so their keys collide with the real module of that path, which then
     # reports them as unexpected. Nothing may be missing, and every unexpected key must belong to such an orphan.
