@@ -316,11 +316,16 @@ def load_clip_state_dict():
 # %%
 # <|startoftext|> a photo of a x x x x person . <|endoftext|>  (padded with zeros to 77)
 _PROMPT_TOKEN_IDS = [49406, 320, 1125, 539, 320, 343, 343, 343, 343, 2533, 269, 49407]
+# Class word -> its single CLIP BPE token (checked with the CLIP tokenizer): the template keeps the same length,
+# so the prefix/suffix split below is unchanged. "vehicle" is used for the vehicle domains (extension).
+_CLASS_WORD_TOKEN = {"person": 2533, "vehicle": 5299}
 
 
-def tokenize_prompt_template(context_length=77):
+def tokenize_prompt_template(context_length=77, class_word="person"):
+    ids = list(_PROMPT_TOKEN_IDS)
+    ids[9] = _CLASS_WORD_TOKEN[class_word]
     t = torch.zeros(1, context_length, dtype=torch.long)
-    t[0, :len(_PROMPT_TOKEN_IDS)] = torch.tensor(_PROMPT_TOKEN_IDS)
+    t[0, :len(ids)] = torch.tensor(ids)
     return t
 
 
@@ -417,11 +422,11 @@ class TextEncoder(nn.Module):
 class TAPromptLearner(nn.Module):
     """Class-conditional "A photo of a X X X X person." tokens (PAD Sec. 3.3)."""
 
-    def __init__(self, num_class, dtype, token_embedding, n_ctx=4, n_cls_ctx=4):
+    def __init__(self, num_class, dtype, token_embedding, n_ctx=4, n_cls_ctx=4, class_word="person"):
         super().__init__()
         assert n_ctx == 4 and n_cls_ctx == 4, "pre-tokenised template assumes the official N_CTX = N_CLS_CTX = 4"
         ctx_dim = 512
-        tokenized = tokenize_prompt_template().to(token_embedding.weight.device)
+        tokenized = tokenize_prompt_template(class_word=class_word).to(token_embedding.weight.device)
         with torch.no_grad():
             embedding = token_embedding(tokenized).type(dtype)
         self.tokenized_prompts = tokenized
@@ -478,7 +483,8 @@ class PADModel(nn.Module):
                 key_learnable=bool(cfg.VA_PROMPT.KEY_LEARNABLE)).to(DEVICE)
             self.image_encoder.va_strip_after_block = bool(cfg.VA_PROMPT.STRIP_AFTER_BLOCK)
         self.prompt_learner = TAPromptLearner(num_classes, clip_model.dtype, clip_model.token_embedding,
-                                              n_ctx=int(cfg.TA_PROMPT.N_CTX), n_cls_ctx=int(cfg.TA_PROMPT.N_CLS_CTX))
+                                              n_ctx=int(cfg.TA_PROMPT.N_CTX), n_cls_ctx=int(cfg.TA_PROMPT.N_CLS_CTX),
+                                              class_word=str(cfg.TA_PROMPT.get("CLASS_WORD", "person")))
         self.text_encoder = TextEncoder(clip_model)
 
     def forward(self, x=None, label=None, get_image=False, get_text=False, return_train_outputs=False):

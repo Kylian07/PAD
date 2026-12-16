@@ -822,11 +822,97 @@ class GenericMarketStyle(BaseImageDataset):
         return [(p, pid2label[pid] if relabel else pid, cam - 1, 0) for p, pid, cam in parsed]
 
 
+class VeRi776(BaseImageDataset):
+    """[vehicle extension] VeRi-776 (Liu et al., ECCV 2016 / ICME 2016): image_train / image_query / image_test,
+    names like 0002_c002_00030600_0.jpg (vehicle id, camera). Standard protocol: 576 train IDs; 1,678 queries vs
+    11,579 gallery images of 200 IDs; gallery images of the same vehicle from the same camera are ignored (the
+    evaluator already removes same-id same-camera matches, exactly as for Market-1501)."""
+
+    dataset_dir = "veri776"
+
+    def __init__(self, root: str = "", verbose: bool = True, pid_begin: int = 0, **kwargs):
+        d = osp.join(root, self.dataset_dir)
+        self.pid_begin = pid_begin
+        for s_ in ("image_train", "image_query", "image_test"):
+            if not osp.isdir(osp.join(d, s_)):
+                raise RuntimeError(f"'{osp.join(d, s_)}' is not available")
+        train = self._process_dir(osp.join(d, "image_train"), relabel=True)
+        query = self._process_dir(osp.join(d, "image_query"), relabel=False)
+        gallery = self._process_dir(osp.join(d, "image_test"), relabel=False)
+        self._finalize(train, query, gallery, "VeRi-776", verbose)
+
+    def _process_dir(self, dir_path, relabel=False):
+        pattern = re.compile(r"^([-\d]+)_c(\d+)")
+        parsed = []
+        for p in sorted(glob.glob(osp.join(dir_path, "*.jpg"))):
+            m = pattern.search(osp.basename(p))
+            if m and int(m.group(1)) != -1:
+                parsed.append((p, int(m.group(1)), int(m.group(2))))
+        pid2label = {pid: lab for lab, pid in enumerate(sorted({pid for _, pid, _ in parsed}))}
+        return [(p, self.pid_begin + (pid2label[pid] if relabel else pid), cam - 1, 0) for p, pid, cam in parsed]
+
+
+class VehicleID(BaseImageDataset):
+    """[vehicle extension] PKU VehicleID (Liu et al., CVPR 2016): image/<name>.jpg + train_test_split/
+    {train_list.txt, test_list_800.txt, test_list_1600.txt, test_list_2400.txt}, lines "<name> <vehicle id>".
+
+    Training: train_list.txt, optionally restricted to a fixed random subset of `train_ids` identities (seed 0).
+    Test (standard protocol): for the chosen test list, ONE random image per vehicle forms the gallery and all its
+    other images are queries; repeated with different random galleries (split_id) and averaged. Queries get camid 0
+    and gallery images camid 1, so the evaluator's same-camera filter removes nothing (VehicleID has no cameras)."""
+
+    dataset_dir = "vehicleid"
+
+    def __init__(self, root: str = "", verbose: bool = True, split_id: int = 0, seed: int = 123,
+                 test_size: int = 800, train_ids=None, **kwargs):
+        d = osp.join(root, self.dataset_dir)
+        self.img_dir = osp.join(d, "image")
+        split_dir = osp.join(d, "train_test_split")
+        for p in (self.img_dir, osp.join(split_dir, "train_list.txt")):
+            if not osp.exists(p):
+                raise RuntimeError(f"'{p}' is not available")
+        tr = self._read(osp.join(split_dir, "train_list.txt"))
+        vids = sorted({v for _, v in tr})
+        if train_ids and int(train_ids) < len(vids):
+            keep = set(random.Random(0).sample(vids, int(train_ids)))
+            tr = [(n, v) for n, v in tr if v in keep]
+        lab = {v: i for i, v in enumerate(sorted({v for _, v in tr}))}
+        train = [(self._path(n), lab[v], 0, 0) for n, v in tr]
+
+        te = self._read(osp.join(split_dir, f"test_list_{int(test_size)}.txt"))
+        by_vid = defaultdict(list)
+        for n, v in te:
+            by_vid[v].append(n)
+        rng = random.Random(int(seed) * 1000 + int(split_id))
+        query, gallery = [], []
+        for v in sorted(by_vid):
+            names = sorted(by_vid[v])
+            g = rng.randrange(len(names))
+            for i, n in enumerate(names):
+                (gallery if i == g else query).append((self._path(n), v, 1 if i == g else 0, 0))
+        tag = f"VehicleID (train {len(lab)} IDs; test {test_size}, random gallery #{split_id})"
+        self._finalize(train, query, gallery, tag, verbose)
+
+    @staticmethod
+    def _read(path):
+        out = []
+        with open(path) as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 2:
+                    out.append((parts[0], int(parts[1])))
+        return out
+
+    def _path(self, name):
+        return osp.join(self.img_dir, name if name.lower().endswith((".jpg", ".png")) else name + ".jpg")
+
+
 _FACTORY = {
     "market1501": Market1501, "dukemtmcreid": DukeMTMCreID, "msmt17": MSMT17, "cuhksysu": CUHKSYSU,
     "cuhk03": CUHK03, "lpw_s2": LPW_S2,
     "cuhk01": CUHK01, "cuhk02": CUHK02, "grid": GRID, "ilids": ILIDS, "prid": PRID, "sensereid": SenseReID,
     "viper": VIPeR,
+    "veri776": VeRi776, "vehicleid": VehicleID,
 }
 
 
@@ -838,4 +924,6 @@ def build_dataset(name, cfg, verbose=True):
         return GenericMarketStyle(root=root, name=name, verbose=verbose)
     if name == "cuhk03" and not glob.glob(osp.join(d, "bounding_box_train", "*.jpg")):
         return GenericMarketStyle(root=root, name=name, verbose=verbose)
+    if name == "vehicleid":
+        kw.update(test_size=int(cfg.EVAL.get("VID_SIZE", VEHICLEID_STEP_TEST_SIZE)), train_ids=VEHICLEID_TRAIN_IDS)
     return _FACTORY[name](root=root, verbose=verbose, **kw)

@@ -35,7 +35,7 @@ BASE_CFG = {
                    "WARMUP_FACTOR": 0.1, "WARMUP_METHOD": "linear"},
     },
     "TEST": {"IMS_PER_BATCH": 128, "FEAT_NORM": "yes", "NECK_FEAT": "before"},
-    "TA_PROMPT": {"N_CTX": 4, "N_CLS_CTX": 4},
+    "TA_PROMPT": {"N_CTX": 4, "N_CLS_CTX": 4, "CLASS_WORD": "person"},
     "VA_PROMPT": {"ENABLE": True, "G_LEN": 6, "E_LEN": 6, "POOL_SIZE": 36, "TOP_K": 4, "EMBEDDING_KEY": "mean",
                   "KEY_LEARNABLE": True, "STRIP_AFTER_BLOCK": True, "NEW_SLOTS_PER_DOMAIN": 8},
     "UNFREEZE": {"LAST_BLOCKS": 4},
@@ -60,7 +60,18 @@ DOMAIN_OVERRIDES = {
                "SOLVER": {"STAGE1": {"IMS_PER_BATCH": 48, "MAX_EPOCHS": 10},
                           "STAGE2": {"IMS_PER_BATCH": 48, "MAX_EPOCHS": 28, "STEPS": [16, 24]}},
                "VA_PROMPT": {"NEW_SLOTS_PER_DOMAIN": 4}},
+    # ---- vehicle extension (not in the paper) ----
+    # Shared schedule and KD settings, like the person domains. The 36-slot pool already holds 8+8+8+4 = 28 person
+    # slots after kaggle-4, so each vehicle domain opens 4 (the CUHK03 setting), and the pool ends exactly full.
+    # The text prompt uses the class word "vehicle", as CLIP-ReID does for its vehicle datasets.
+    "veri776": {"VA_PROMPT": {"NEW_SLOTS_PER_DOMAIN": 4}, "TA_PROMPT": {"CLASS_WORD": VEHICLE_PROMPT_WORD}},
+    "vehicleid": {"VA_PROMPT": {"NEW_SLOTS_PER_DOMAIN": 4}, "TA_PROMPT": {"CLASS_WORD": VEHICLE_PROMPT_WORD}},
 }
+# paper-5 already fills all 36 slots (8+8+8+8+4); paper-5+veh therefore enlarges the pool to 44 so the vehicle
+# domains get their own slots. The person steps then also choose from a larger (partly random) pool, so the
+# person numbers of paper-5+veh are not exactly the paper's setting; kaggle-4+veh keeps the 36-slot pool.
+if PROTOCOL == "paper-5+veh":
+    BASE_CFG["VA_PROMPT"]["POOL_SIZE"] = 44
 
 
 def _deep_merge(base, override):

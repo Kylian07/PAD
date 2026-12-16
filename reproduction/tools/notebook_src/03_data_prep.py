@@ -11,6 +11,8 @@
 # DATA_ROOT/cuhksysu/{...}   <- converted: {pid}_c1_{idx}.jpg (query uses c2, see below)
 # DATA_ROOT/cuhk03/{...}     <- converted from cuhk-03.mat with the CUHK03-NP detected split
 # DATA_ROOT/{cuhk01,cuhk02,grid,ilids,prid,sensereid,viper}/...   (optional unseen sets)
+# DATA_ROOT/veri776/{image_train,image_query,image_test}            (vehicle extension)
+# DATA_ROOT/vehicleid/{image,train_test_split}                       (vehicle extension)
 # ```
 
 # %%
@@ -416,6 +418,34 @@ if DOWNLOAD_PUBLIC_UNSEEN and RUN_UNSEEN_EVAL:
             continue
         print(f"[unseen] {name:10s} {fetch_public_unseen(name, spec)}")
     ALL_INPUT_DIRS += _list_dirs(UNSEEN_DL_ROOT)   # make downloads visible to the discovery below
+
+# %%
+# ---------- vehicle domains (extension): VeRi-776 and VehicleID ----------------------------------------------------
+def _veri_root(d):
+    return all(_has_images(osp.join(d, s)) for s in ("image_train", "image_query", "image_test"))
+
+
+src = DATA_OVERRIDES.get("veri776") or _find(_veri_root)
+if src:
+    dst = osp.join(DATA_ROOT, "veri776"); os.makedirs(dst, exist_ok=True)
+    for s_ in ("image_train", "image_query", "image_test"):
+        _symlink(osp.join(src, s_), osp.join(dst, s_))
+    PREPARED["veri776"] = dst
+    print(f"[data] veri776       <- {src}")
+
+
+def _vehicleid_root(d):
+    return _has_images(osp.join(d, "image")) and osp.isfile(osp.join(d, "train_test_split", "train_list.txt"))
+
+
+src = DATA_OVERRIDES.get("vehicleid") or _find(_vehicleid_root)
+if src:
+    dst = osp.join(DATA_ROOT, "vehicleid"); os.makedirs(dst, exist_ok=True)
+    for s_ in ("image", "train_test_split"):
+        _symlink(osp.join(src, s_), osp.join(dst, s_))
+    PREPARED["vehicleid"] = dst
+    print(f"[data] vehicleid     <- {src}")
+
 
 # %%
 # ---------- unseen-domain sets (optional) ----------------------------------------------------------------------------

@@ -286,6 +286,45 @@ if _done_domains and _done_domains[-1] == TRAIN_ORDER[-1] and not osp.exists(SEQ
 
 
 # %% [markdown]
+# ## Vehicle extension: VehicleID standard test (Small / Medium / Large)
+# The step-by-step evaluation above uses VehicleID *Small* (800 IDs) with one random gallery. The final model is
+# also tested with the standard protocol:
+# * all three test lists: 800 / 1,600 / 2,400 IDs;
+# * each with `VEHICLEID_FINAL_REPEATS` random galleries (one image per vehicle), averaged.
+#
+# Rank-1, Rank-5 and mAP are reported.
+
+# %%
+VID_CSV = osp.join(OUT_DIR, "vehicleid_final.csv")
+vid_summary = {}
+_last = [d for d in TRAIN_ORDER if find_existing_ckpt(d)]
+if "vehicleid" in PREPARED and "vehicleid" in _last and _last[-1] == TRAIN_ORDER[-1]:
+    if not osp.exists(VID_CSV):
+        _vm = model_from_ckpt(ckpt_path(_last[-1]), _last[-1])
+        setup_logger(OUT_DIR, "vehicleid_log.txt")
+        sizes = VEHICLEID_FINAL_SIZES if RUN_MODE == "full" else VEHICLEID_FINAL_SIZES[:1]
+        reps = VEHICLEID_FINAL_REPEATS if RUN_MODE == "full" else 1
+        vrows = []
+        for size in sizes:
+            for sid in range(reps):
+                for r in evaluate_domains(_vm, ["vehicleid"], _last[-1],
+                                          extra_cfg={"SPLIT_ID": sid, "SEED": 123, "VID_SIZE": size}):
+                    vrows.append({"test_size": size, **r})
+        with open(VID_CSV, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(vrows[0].keys())); w.writeheader(); w.writerows(vrows)
+        del _vm
+    with open(VID_CSV) as f:
+        _rows = list(csv.DictReader(f))
+    for size in sorted({int(r["test_size"]) for r in _rows}):
+        rr = [r for r in _rows if int(r["test_size"]) == size]
+        vid_summary[size] = tuple(100 * statistics.mean(float(r[k]) for r in rr) for k in ("rank1", "rank5", "map"))
+        print(f"VehicleID test {size:4d} IDs ({len(rr)} galleries): Rank-1 {vid_summary[size][0]:5.1f}  "
+              f"Rank-5 {vid_summary[size][1]:5.1f}  mAP {vid_summary[size][2]:5.1f}")
+else:
+    print("VehicleID final protocol skipped (VehicleID not attached, or the sequence has not finished yet)")
+
+
+# %% [markdown]
 # ## Unseen-domain generalisation (port of `scripts/eval_unseen.sh`)
 # Protocol per dataset, matching Table 1's Unseen-Avg: CUHK02 and SenseReID use 1 deterministic split, GRID / i-LIDS /
 # PRID average 10 splits, and VIPeR / CUHK01 average 20 runs (10 identity splits × 2 directions). Seed 123.

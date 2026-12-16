@@ -2,7 +2,12 @@
 # ## Results: forgetting matrix, final table, and comparison with the paper
 # * **Matrix**: row = after training step *t*, column = evaluation domain. Values on the diagonal are just-learned
 #   performance. Reading down a column shows how much of that domain is **forgotten** later.
-# * **Final row** (after CUHK03): the numbers the paper reports in Table 1, i.e. per-domain mAP/R1 and Seen-Avg.
+# * **Row after CUHK03** (the last person step): the numbers the paper reports in Table 1, i.e. per-domain mAP/R1 and
+#   Seen-Avg. With the vehicle protocols, the person comparison is still taken from this row.
+# * **Vehicle extension** (`*+veh`, not in the paper):
+#   * person mAP after CUHK03 vs after the vehicle steps, i.e. forgetting caused by the new object category;
+#   * the vehicle results;
+#   * the standard VehicleID Small/Medium/Large test.
 #   With `PROTOCOL="kaggle-4"`, the comparison uses the paper's numbers for the same 4 domains. Those numbers come
 #   from the 5-domain run, so the comparison is close but not exact (see the note printed below the table).
 #
@@ -18,7 +23,8 @@ PAPER_REPORTED = {  # (mAP, Rank-1) in %, PAD, AKA order-1, final step
     "msmt17": (37.7, 64.0), "cuhk03": (66.4, 68.5),
 }
 PAPER_SEEN_AVG_7SEEDS = (70.30, 80.98)
-SHORT = {"market1501": "Market", "cuhksysu": "CUHK-SYSU", "dukemtmcreid": "Duke", "msmt17": "MSMT17", "cuhk03": "CUHK03"}
+SHORT = {"market1501": "Market", "cuhksysu": "CUHK-SYSU", "dukemtmcreid": "Duke", "msmt17": "MSMT17", "cuhk03": "CUHK03",
+         "veri776": "VeRi-776", "vehicleid": "VehicleID-S"}
 
 res = defaultdict(dict)
 if osp.exists(SEQ_CSV):
@@ -38,15 +44,19 @@ if steps:
         print(line)
 
     final = steps[-1]
-    print(f"\nFinal step ({SHORT[final]}) vs paper:")
+    # The paper's table is the model after its LAST PERSON step; with vehicles appended that is an earlier step.
+    person_steps = [s for s in steps if s in PERSON_DOMAINS]
+    paper_step = person_steps[-1] if person_steps else final
+    vehicle_steps = [s for s in steps if s in VEHICLE_DOMAINS]
+    print(f"\nAfter the last person step ({SHORT[paper_step]}) vs paper:")
     print(f"{'domain':12s}{'ours mAP':>10s}{'paper':>8s}{'Δ':>7s}{'ours R1':>10s}{'paper':>8s}{'Δ':>7s}")
     ours_m, ours_r = [], []
     for d in TRAIN_ORDER:
-        if d in res[final]:
-            m, r = res[final][d]; pm, pr = PAPER_REPORTED[d]; ours_m.append(m); ours_r.append(r)
+        if d in res[paper_step] and d in PAPER_REPORTED:
+            m, r = res[paper_step][d]; pm, pr = PAPER_REPORTED[d]; ours_m.append(m); ours_r.append(r)
             print(f"{SHORT[d]:12s}{m:10.1f}{pm:8.1f}{m - pm:+7.1f}{r:10.1f}{pr:8.1f}{r - pr:+7.1f}")
     if ours_m:
-        doms_f = [d for d in TRAIN_ORDER if d in res[final]]
+        doms_f = [d for d in TRAIN_ORDER if d in res[paper_step] and d in PAPER_REPORTED]
         pm = np.mean([PAPER_REPORTED[d][0] for d in doms_f]); pr = np.mean([PAPER_REPORTED[d][1] for d in doms_f])
         print(f"{'Seen-Avg':12s}{np.mean(ours_m):10.1f}{pm:8.1f}{np.mean(ours_m) - pm:+7.1f}"
               f"{np.mean(ours_r):10.1f}{pr:8.1f}{np.mean(ours_r) - pr:+7.1f}   (average over the {len(doms_f)} domains above)")
@@ -56,6 +66,32 @@ if steps:
             print("NOTE: the paper's numbers come from the full 5-domain sequence. With a domain left out there is one\n"
                   "fewer step to forget through, so domains trained before the gap (e.g. Market, CUHK-SYSU, Duke) may score\n"
                   "somewhat HIGHER than the paper. Treat this as a close check, not an exact match.")
+
+    # ---- vehicle extension: cross-category results ----
+    if vehicle_steps:
+        persons = [d for d in TRAIN_ORDER if d in PERSON_DOMAINS and d in res[final]]
+        vehicles = [d for d in TRAIN_ORDER if d in VEHICLE_DOMAINS and d in res[final]]
+        print("\n=== Vehicle extension (not in the paper): generalized object ReID ===")
+        print(f"{'domain':12s}{'after ' + SHORT[paper_step]:>22s}{'final (after ' + SHORT[final] + ')':>30s}{'Δ mAP':>8s}")
+        for d in persons:
+            a, b = res[paper_step].get(d), res[final][d]
+            print(f"{SHORT[d]:12s}{(f'{a[0]:6.1f} / {a[1]:5.1f}' if a else '-'):>22s}{f'{b[0]:6.1f} / {b[1]:5.1f}':>30s}"
+                  f"{(f'{b[0] - a[0]:+8.1f}' if a else ''):>8s}")
+        for d in vehicles:
+            just = res[d].get(d)
+            b = res[final][d]
+            print(f"{SHORT[d]:12s}{(f'just learned {just[0]:5.1f} / {just[1]:5.1f}' if just else '-'):>22s}"
+                  f"{f'{b[0]:6.1f} / {b[1]:5.1f}':>30s}{(f'{b[0] - just[0]:+8.1f}' if just else ''):>8s}")
+        pa = np.mean([res[final][d][0] for d in persons]) if persons else float("nan")
+        va = np.mean([res[final][d][0] for d in vehicles]) if vehicles else float("nan")
+        pb = np.mean([res[paper_step][d][0] for d in persons if d in res[paper_step]]) if persons else float("nan")
+        print(f"Person-Avg mAP: {pb:.1f} after {SHORT[paper_step]} -> {pa:.1f} final ({pa - pb:+.1f} from learning vehicles)")
+        print(f"Vehicle-Avg mAP (final): {va:.1f} | All-Avg mAP (final, {len(persons) + len(vehicles)} domains): "
+              f"{np.mean([res[final][d][0] for d in persons + vehicles]):.1f}")
+        if globals().get("vid_summary"):
+            print("VehicleID standard protocol (final model, mean over random galleries): " + "; ".join(
+                f"{k} IDs R1 {v[0]:.1f} R5 {v[1]:.1f} mAP {v[2]:.1f}" for k, v in sorted(vid_summary.items())))
+        print("Values are mAP / Rank-1 (%). VehicleID-S = Small test list (800 IDs), one random gallery.")
 
     tsc = osp.join(OUT_DIR, "final_eval_trained_slots.csv")
     if osp.exists(tsc):
@@ -99,9 +135,9 @@ if steps:
 
     # ---- Figure 2: final per-domain mAP, this run vs paper (grouped bars) ----
     ax = axes[1]
-    doms = [d for d in TRAIN_ORDER if d in res[final]]
+    doms = [d for d in TRAIN_ORDER if d in res[paper_step] and d in PAPER_REPORTED]
     x = np.arange(len(doms)); w = 0.38
-    ours = [res[final][d][0] for d in doms]; paper = [PAPER_REPORTED[d][0] for d in doms]
+    ours = [res[paper_step][d][0] for d in doms]; paper = [PAPER_REPORTED[d][0] for d in doms]
     b1 = ax.bar(x - w / 2 - 0.01, ours, w, color="#2a78d6", label="This run")
     b2 = ax.bar(x + w / 2 + 0.01, paper, w, color="#eb6834", label="Paper (reported)")
     for bars in (b1, b2):
@@ -110,7 +146,7 @@ if steps:
                     ha="center", va="bottom", fontsize=8, color="#52514e")
     ax.set_xticks(x, [SHORT[d] for d in doms])
     ax.set_ylabel("mAP (%)"); ax.set_ylim(0, 105)
-    ax.set_title(f"Final mAP after {SHORT[final]} ({PROTOCOL}): reproduction vs paper (5-domain)", loc="left", fontsize=11)
+    ax.set_title(f"mAP after {SHORT[paper_step]} ({PROTOCOL}): reproduction vs paper (5-domain)", loc="left", fontsize=11)
     ax.grid(axis="y", color="#e6e5e0", linewidth=0.8); ax.set_axisbelow(True)
     for sp in ("top", "right"):
         ax.spines[sp].set_visible(False)
