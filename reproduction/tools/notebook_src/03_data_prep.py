@@ -12,7 +12,7 @@
 # DATA_ROOT/cuhk03/{...}     <- converted from cuhk-03.mat with the CUHK03-NP detected split
 # DATA_ROOT/{cuhk01,cuhk02,grid,ilids,prid,sensereid,viper}/...   (optional unseen sets)
 # DATA_ROOT/veri776/{image_train,image_query,image_test}            (vehicle extension)
-# DATA_ROOT/vehicleid/{image,train_test_split}                       (vehicle extension)
+# DATA_ROOT/vric/{train_images,probe_images,gallery_images,vric_*.txt} (vehicle extension)
 # ```
 
 # %%
@@ -420,7 +420,7 @@ if DOWNLOAD_PUBLIC_UNSEEN and RUN_UNSEEN_EVAL:
     ALL_INPUT_DIRS += _list_dirs(UNSEEN_DL_ROOT)   # make downloads visible to the discovery below
 
 # %%
-# ---------- vehicle domains (extension): VeRi-776 and VehicleID ----------------------------------------------------
+# ---------- vehicle domains (extension): VeRi-776 and VRIC ---------------------------------------------------------
 def _veri_root(d):
     return all(_has_images(osp.join(d, s)) for s in ("image_train", "image_query", "image_test"))
 
@@ -434,17 +434,36 @@ if src:
     print(f"[data] veri776       <- {src}")
 
 
-def _vehicleid_root(d):
-    return _has_images(osp.join(d, "image")) and osp.isfile(osp.join(d, "train_test_split", "train_list.txt"))
+VRIC_SPLITS = ("train_images", "probe_images", "gallery_images")
 
 
-src = DATA_OVERRIDES.get("vehicleid") or _find(_vehicleid_root)
+def _has_images_any(d):
+    """Images directly in d, or in its sub-folders (per-identity folder layout)."""
+    if _has_images(d):
+        return True
+    try:
+        return any(e.is_dir() and _has_images(e.path) for e in os.scandir(d))
+    except OSError:
+        return False
+
+
+def _vric_root(d):
+    return all(_has_images_any(osp.join(d, s_)) for s_ in VRIC_SPLITS)
+
+
+src = DATA_OVERRIDES.get("vric") or _find(_vric_root)
 if src:
-    dst = osp.join(DATA_ROOT, "vehicleid"); os.makedirs(dst, exist_ok=True)
-    for s_ in ("image", "train_test_split"):
+    dst = osp.join(DATA_ROOT, "vric"); os.makedirs(dst, exist_ok=True)
+    for s_ in VRIC_SPLITS:
         _symlink(osp.join(src, s_), osp.join(dst, s_))
-    PREPARED["vehicleid"] = dst
-    print(f"[data] vehicleid     <- {src}")
+    # list files: next to the image folders, or anywhere in the same Kaggle dataset
+    for lf in ("vric_train.txt", "vric_probe.txt", "vric_gallery.txt"):
+        hits = [osp.join(src, lf)] if osp.isfile(osp.join(src, lf)) else sorted(
+            glob.glob(osp.join(osp.dirname(src), "**", lf), recursive=True), key=len)
+        if hits:
+            _symlink(hits[0], osp.join(dst, lf))
+    PREPARED["vric"] = dst
+    print(f"[data] vric          <- {src}")
 
 
 # %%

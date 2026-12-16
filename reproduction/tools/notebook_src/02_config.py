@@ -65,7 +65,7 @@ DOMAIN_OVERRIDES = {
     # slots after kaggle-4, so each vehicle domain opens 4 (the CUHK03 setting), and the pool ends exactly full.
     # The text prompt uses the class word "vehicle", as CLIP-ReID does for its vehicle datasets.
     "veri776": {"VA_PROMPT": {"NEW_SLOTS_PER_DOMAIN": 4}, "TA_PROMPT": {"CLASS_WORD": VEHICLE_PROMPT_WORD}},
-    "vehicleid": {"VA_PROMPT": {"NEW_SLOTS_PER_DOMAIN": 4}, "TA_PROMPT": {"CLASS_WORD": VEHICLE_PROMPT_WORD}},
+    "vric": {"VA_PROMPT": {"NEW_SLOTS_PER_DOMAIN": 4}, "TA_PROMPT": {"CLASS_WORD": VEHICLE_PROMPT_WORD}},
 }
 # paper-5 already fills all 36 slots (8+8+8+8+4); paper-5+veh therefore enlarges the pool to 44 so the vehicle
 # domains get their own slots. The person steps then also choose from a larger (partly random) pool, so the

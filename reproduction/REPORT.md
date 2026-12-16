@@ -386,36 +386,38 @@ never-trained random slots costs a little accuracy but does not change the concl
 **Not part of the PAD paper.** The question is whether a lifelong ReID model built for persons can also learn a new
 object category, and what that costs for the person domains.
 
-**Sequence.** Market-1501 → CUHK-SYSU → DukeMTMC-reID → CUHK03 → **VeRi-776 → VehicleID**. `"paper-5+veh"` inserts
+**Sequence.** Market-1501 → CUHK-SYSU → DukeMTMC-reID → CUHK03 → **VeRi-776 → VRIC**. `"paper-5+veh"` inserts
 MSMT17 as in the paper.
 
-**Datasets.** VeRi-776 and VehicleID are the two benchmarks that almost every recent vehicle ReID paper reports.
+**Datasets.** Both are on Kaggle. VeRi-776 is the most widely reported vehicle ReID benchmark. VRIC adds a domain
+shift inside the vehicle category: low resolution, motion blur, weather and illumination changes from traffic video.
+VehicleID, the other common benchmark, is not on Kaggle (licence request at PKU), so it is not used.
 
 | Dataset | Train | Test protocol | Source |
 |---|---|---|---|
 | VeRi-776 (20 cameras) | 576 IDs, 37,778 images | 1,678 queries vs 11,579 gallery images (200 IDs); same-vehicle same-camera matches removed | Kaggle `abhyudaya12/veri-vehicle-re-identification-dataset` |
-| VehicleID | 13,164 IDs, 110,178 images; **a fixed random subset of 4,000 IDs (≈33k images) by default** (`VEHICLEID_TRAIN_IDS`) | Small / Medium / Large test lists (800 / 1,600 / 2,400 IDs); one random gallery image per vehicle, the rest are queries; 10 random galleries averaged | request from PKU, upload as a private Kaggle dataset |
+| VRIC (60 cameras, UA-DETRAC traffic video) | 2,811 IDs, 54,808 images (all used; `VRIC_TRAIN_IDS` can subsample) | official single-shot test: 2,811 probe vs 2,811 gallery images (one per vehicle on each side) | Kaggle `starkking07/vehicle-reidentification-in-context` |
 
 **Design choices**, each kept as close to PAD as possible:
 
 | Choice | Setting | Why |
 |---|---|---|
 | Input size | **256×128 for every domain**, as PAD | One ViT position-embedding grid serves the whole sequence, and the person steps stay exactly as published. Vehicle papers use 256×256, so vehicle scores are somewhat lower than single-domain vehicle models |
-| Text prompt | "A photo of a X X X X **vehicle**." on vehicle domains | as CLIP-ReID does for VeRi/VehicleID; "vehicle" is a single CLIP token (id 5299), so the template length is unchanged |
+| Text prompt | "A photo of a X X X X **vehicle**." on vehicle domains | as CLIP-ReID does for its vehicle datasets; "vehicle" is a single CLIP token (id 5299), so the template length is unchanged |
 | VA-Prompt slots | 4 new slots per vehicle domain | `kaggle-4` uses 8+8+8+4 = 28 of 36 slots, so the pool ends exactly full (36). `paper-5` already uses 36, so `paper-5+veh` enlarges the pool to 44, which slightly changes the person steps |
 | Schedule, losses, KD | PAD's shared per-domain settings (stage 1: 12 epochs; stage 2: 25 epochs; TEXKD + VISKD; last-4-block unfreezing) | no vehicle-specific tuning |
-| VehicleID subset | 4,000 of 13,164 training IDs | a lifelong step must finish within one 12 h Kaggle session (resume works per finished domain). The full set is about 8.5× Market |
+| VRIC layout | official list files, per-identity folders or id-prefixed names are all read | the Kaggle copy has not been opened yet; unrecognised layouts print their folder tree |
 
 **What is reported:**
 * the usual matrix (all seen domains after every step);
 * the person domains after CUHK03 (still comparable to the paper) vs after the vehicle steps. The difference is the
   forgetting caused by learning a new category: Person-Avg Δ;
-* the vehicle results when just learned and at the end (VeRi-776 forgetting after VehicleID);
+* the vehicle results when just learned and at the end (VeRi-776 forgetting after VRIC);
 * Vehicle-Avg and All-Avg;
-* the standard VehicleID Small/Medium/Large Rank-1, Rank-5 and mAP of the final model.
+* VRIC Rank-1, Rank-5 and mAP of the final model with the official single-shot test.
 
 **Run time.** About 11–14 h on one T4, so 2 sessions; the second session resumes after the last finished domain.
-Without VehicleID attached, the sequence ends after VeRi-776.
+Without VRIC attached, the sequence ends after VeRi-776.
 
 ## 9. Suggested follow-up experiments (cheap, informative)
 
@@ -424,8 +426,8 @@ Without VehicleID attached, the sequence ends after VeRi-776.
   `VA_PROMPT.ENABLE=False`, `UNFREEZE.LAST_BLOCKS=0`. Each changes one line in `BASE_CFG`.
 * **Observation §7.3:** rerun the evaluation with `OFFICIAL_EVAL_SLOT_RECONSTRUCTION=False` (no retraining needed).
 * **Observation §7.2:** add a key–query pull loss and see whether learned routing helps.
-* **Vehicle extension (§8.3):** vehicles first (VeRi → VehicleID → persons) to see whether forgetting is symmetric;
-  256×256 input for all domains; full VehicleID training set over 2 sessions (`VEHICLEID_TRAIN_IDS=None`).
+* **Vehicle extension (§8.3):** vehicles first (VeRi → VRIC → persons) to see whether forgetting is symmetric;
+  256×256 input for all domains; VehicleID instead of VRIC if a licensed copy is available.
 
 ## 10. Sources
 * PAD paper, arXiv 2605.05027 ([abs](https://arxiv.org/abs/2605.05027), [html](https://arxiv.org/html/2605.05027)) and code ([zu-zi/PAD](https://github.com/zu-zi/PAD)).

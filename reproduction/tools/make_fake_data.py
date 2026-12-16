@@ -72,23 +72,20 @@ for pid in range(1, 21):
         img(f"{u}/cuhk01/campus/{pid:04d}{cam:03d}.png")
     img(f"{u}/cuhk02/Dataset/P5/cam1/{pid:03d}_1.png"); img(f"{u}/cuhk02/Dataset/P5/cam2/{pid:03d}_2.png")
     img(f"{u}/sensereid/SenseReID/test_probe/{pid:04d}_0.jpg"); img(f"{u}/sensereid/SenseReID/test_gallery/{pid:04d}_1.jpg")
-# vehicle extension: VeRi-776 (Kaggle layout) and VehicleID_V1.0
+# vehicle extension: VeRi-776 (Kaggle layout) and VRIC
 v = f"{R}/veri-vehicle-re-identification-dataset/VeRi"
 for sub, pids, n in (("image_train", range(1, 25), 4), ("image_test", range(100, 112), 4), ("image_query", range(100, 112), 1)):
     for pid in pids:
         for k in range(n):
             cam = (k % 4) + 2 if sub != "image_query" else 1
             img(osp.join(v, sub, f"{pid:04d}_c{cam:03d}_{k:08d}_0.jpg"), size=(64, 64))
-vid = f"{R}/vehicleid/VehicleID_V1.0"; os.makedirs(f"{vid}/train_test_split", exist_ok=True); n_img = 0
-with open(f"{vid}/train_test_split/train_list.txt", "w") as ftr:
-    for pid in range(1, 31):
-        for k in range(3):
-            n_img += 1; img(f"{vid}/image/{n_img:07d}.jpg", size=(64, 64)); ftr.write(f"{n_img:07d} {pid}\n")
-for size in (800, 1600, 2400):
-    with open(f"{vid}/train_test_split/test_list_{size}.txt", "w") as fte:
-        for pid in range(1000, 1000 + size // 100):
-            for k in range(3):
-                n_img += 1; img(f"{vid}/image/{n_img:07d}.jpg", size=(64, 64)); fte.write(f"{n_img:07d} {pid}\n")
+vr = f"{R}/vehicle-reidentification-in-context/VRIC"   # official VRIC layout with list files
+for split, pids, n in (("train", range(1, 25), 4), ("probe", range(500, 520), 1), ("gallery", range(500, 520), 1)):
+    with open(osp.join(vr, f"vric_{split}.txt") if osp.isdir(vr) else (os.makedirs(vr) or osp.join(vr, f"vric_{split}.txt")), "w") as f:
+        for pid in pids:
+            for k in range(n):
+                name = f"{pid}_{split}_{k}.jpg"; cam = k + (1 if split == "gallery" else 0)
+                img(osp.join(vr, f"{split}_images", name), size=(64, 64)); f.write(f"{name} {pid} {cam}\n")
 # tiny CLIP-shaped random weights (2 visual layers, 1 text layer; real widths 768/512)
 sd = {}
 W, TW = 768, 512

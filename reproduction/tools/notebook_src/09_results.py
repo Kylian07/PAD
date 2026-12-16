@@ -7,7 +7,7 @@
 # * **Vehicle extension** (`*+veh`, not in the paper):
 #   * person mAP after CUHK03 vs after the vehicle steps, i.e. forgetting caused by the new object category;
 #   * the vehicle results;
-#   * the standard VehicleID Small/Medium/Large test.
+#   * VRIC is evaluated with its official single-shot test (2,811 probe vs 2,811 gallery images).
 #   With `PROTOCOL="kaggle-4"`, the comparison uses the paper's numbers for the same 4 domains. Those numbers come
 #   from the 5-domain run, so the comparison is close but not exact (see the note printed below the table).
 #
@@ -24,7 +24,7 @@ PAPER_REPORTED = {  # (mAP, Rank-1) in %, PAD, AKA order-1, final step
 }
 PAPER_SEEN_AVG_7SEEDS = (70.30, 80.98)
 SHORT = {"market1501": "Market", "cuhksysu": "CUHK-SYSU", "dukemtmcreid": "Duke", "msmt17": "MSMT17", "cuhk03": "CUHK03",
-         "veri776": "VeRi-776", "vehicleid": "VehicleID-S"}
+         "veri776": "VeRi-776", "vric": "VRIC"}
 
 res = defaultdict(dict)
 if osp.exists(SEQ_CSV):
@@ -88,10 +88,7 @@ if steps:
         print(f"Person-Avg mAP: {pb:.1f} after {SHORT[paper_step]} -> {pa:.1f} final ({pa - pb:+.1f} from learning vehicles)")
         print(f"Vehicle-Avg mAP (final): {va:.1f} | All-Avg mAP (final, {len(persons) + len(vehicles)} domains): "
               f"{np.mean([res[final][d][0] for d in persons + vehicles]):.1f}")
-        if globals().get("vid_summary"):
-            print("VehicleID standard protocol (final model, mean over random galleries): " + "; ".join(
-                f"{k} IDs R1 {v[0]:.1f} R5 {v[1]:.1f} mAP {v[2]:.1f}" for k, v in sorted(vid_summary.items())))
-        print("Values are mAP / Rank-1 (%). VehicleID-S = Small test list (800 IDs), one random gallery.")
+        print("Values are mAP / Rank-1 (%). VRIC: official single-shot test (2,811 probe vs 2,811 gallery).")
 
     tsc = osp.join(OUT_DIR, "final_eval_trained_slots.csv")
     if osp.exists(tsc):

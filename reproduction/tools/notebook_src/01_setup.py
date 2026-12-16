@@ -9,26 +9,28 @@
 #
 # **What it reproduces**: pick one with `PROTOCOL` in the config cell.
 # * **`"kaggle-4+veh"` (default): persons, then vehicles.** The `kaggle-4` person sequence followed by two
-#   vehicle ReID domains: **Market-1501 → CUHK-SYSU → DukeMTMC-reID → CUHK03 → VeRi-776 → VehicleID**. This is an
+#   vehicle ReID domains: **Market-1501 → CUHK-SYSU → DukeMTMC-reID → CUHK03 → VeRi-776 → VRIC**. This is an
 #   extension, **not in the PAD paper**. It tests generalized object ReID in a lifelong setting:
 #   * can PAD learn a new object category;
 #   * how much person knowledge it forgets while doing so.
 #
 #   The person steps are unchanged, so the person numbers after the CUHK03 step are still comparable to the paper.
-#   VeRi-776 and VehicleID are the two benchmarks reported by almost every recent vehicle ReID paper.
+#   Both vehicle datasets are on Kaggle:
+#   * VeRi-776 is the most widely reported vehicle ReID benchmark (high-quality city cameras);
+#   * VRIC (Vehicle Re-Identification in Context) adds a domain shift inside the vehicle category: real traffic
+#     video with low resolution, motion blur, weather and lighting changes.
 # * **`"kaggle-4"`:** uses only datasets that are on Kaggle, i.e. **Market-1501 → CUHK-SYSU →
 #   DukeMTMC-reID → CUHK03**. This is AKA order-1 with MSMT17 left out (no Kaggle copy of the MSMT17 images exists).
 #   Every hyper-parameter, loss, and per-domain setting stays exactly as in the paper's code, so the only difference
 #   is one fewer domain in the sequence.
-# * **`"paper-5+veh"`:** `paper-5` followed by VeRi-776 → VehicleID.
+# * **`"paper-5+veh"`:** `paper-5` followed by VeRi-776 → VRIC.
 # * **`"paper-5"`:** the full AKA order-1 sequence, Market-1501 → CUHK-SYSU → DukeMTMC-reID → MSMT17 → CUHK03. It
 #   needs MSMT17, which you have to request from its authors and upload yourself.
 # * After every step the notebook evaluates all domains seen so far (mAP / Rank-1). No stored exemplars are used.
 # * **Vehicle testing.** Each vehicle dataset uses its standard protocol:
 #   * VeRi-776: 1,678 queries against 11,579 gallery images; same-camera matches of the same vehicle are removed.
-#   * VehicleID: one random gallery image per vehicle, all other images are queries. The *Small* list (800 IDs) is
-#     tested after each step; the final model is tested on *Small / Medium / Large* (800 / 1,600 / 2,400 IDs),
-#     each averaged over 10 random galleries.
+#   * VRIC: the official single-shot test, 2,811 probe images against 2,811 gallery images (one image per vehicle on
+#     each side, 2,811 test vehicles); Rank-1 / Rank-5 / mAP.
 # * **Unseen domains (optional):** CUHK01, CUHK02, GRID, i-LIDS, PRID, SenseReID, and VIPeR. None of these are on
 #   Kaggle, so this part is skipped automatically unless you upload them.
 #
@@ -46,7 +48,7 @@
 # | Protocol | Time |
 # |---|---|
 # | `kaggle-4` | about 6–8 h |
-# | `kaggle-4+veh` | about 11–14 h, i.e. **2 sessions**: VeRi-776 and the VehicleID subset each add about 2–3 h |
+# | `kaggle-4+veh` | about 11–14 h, i.e. **2 sessions**: VeRi-776 and VRIC each add about 2–3 h |
 # | `paper-5` | about 9–11 h (MSMT17 alone is about 2.5 h) |
 #
 # Resume is automatic per finished domain (see step 4). The first pass over each dataset is slower because Kaggle reads `/kaggle/input` from network
@@ -69,7 +71,7 @@
 # | Step | Domain | Source | Notes |
 # |---|---|---|---|
 # | 5 | VeRi-776 | Kaggle [`abhyudaya12/veri-vehicle-re-identification-dataset`](https://www.kaggle.com/datasets/abhyudaya12/veri-vehicle-re-identification-dataset) | standard `image_train/ image_query/ image_test/` (37,778 / 1,678 / 11,579 images; this copy worked in the OG-ReID notebook) |
-# | 6 | VehicleID | **not on Kaggle**: request it from PKU (https://www.pkuml.org/resources/pku-vehicleid.html) and upload `VehicleID_V1.0` as a private Kaggle dataset | needs `image/` and `train_test_split/` (`train_list.txt`, `test_list_800/1600/2400.txt`). Training uses a fixed random subset of `VEHICLEID_TRAIN_IDS` identities (default 4,000 of 13,164) so the step fits in one session. If VehicleID is not attached, the sequence ends after VeRi-776 |
+# | 6 | VRIC | Kaggle [`starkking07/vehicle-reidentification-in-context`](https://www.kaggle.com/datasets/starkking07/vehicle-reidentification-in-context) | official layout `train_images/ probe_images/ gallery_images/` + `vric_train.txt / vric_probe.txt / vric_gallery.txt` (lines `name id cam`); 2,811 train IDs / 54,808 images; test 2,811 probe vs 2,811 gallery. Per-ID sub-folders are also accepted. This Kaggle copy has not been opened yet: if its layout is not recognised, the data cell prints its folder tree. If VRIC is not attached, the sequence ends after VeRi-776 |
 #
 # **Do not attach `achrafabid7/msmt17`:** despite its name it contains a pretrained CLIP-ReID *model*, not images.
 #
@@ -139,28 +141,25 @@ RUN_MODE = os.environ.get("PAD_RUN_MODE", "quick")   # "quick" = smoke test (min
 #               whose images are not on Kaggle)
 #   "paper-5" : Market-1501 -> CUHK-SYSU -> DukeMTMC-reID -> MSMT17 -> CUHK03 (AKA order-1, as in the paper;
 #               MSMT17 must be requested from its authors and uploaded as a private dataset)
-#   "kaggle-4+veh" (default): kaggle-4 followed by two VEHICLE domains, VeRi-776 -> VehicleID, to test whether PAD
+#   "kaggle-4+veh" (default): kaggle-4 followed by two VEHICLE domains, VeRi-776 -> VRIC, to test whether PAD
 #               keeps person knowledge while learning a new object category (generalized object ReID).
-#   "paper-5+veh": paper-5 followed by VeRi-776 -> VehicleID.
+#   "paper-5+veh": paper-5 followed by VeRi-776 -> VRIC.
 PROTOCOL = os.environ.get("PAD_PROTOCOL", "kaggle-4+veh")
 PERSON_DOMAINS = ["market1501", "cuhksysu", "dukemtmcreid", "msmt17", "cuhk03"]
-VEHICLE_DOMAINS = ["veri776", "vehicleid"]
+VEHICLE_DOMAINS = ["veri776", "vric"]
 TRAIN_ORDER = {
     "kaggle-4": ["market1501", "cuhksysu", "dukemtmcreid", "cuhk03"],
     "paper-5": ["market1501", "cuhksysu", "dukemtmcreid", "msmt17", "cuhk03"],
-    "kaggle-4+veh": ["market1501", "cuhksysu", "dukemtmcreid", "cuhk03", "veri776", "vehicleid"],
-    "paper-5+veh": ["market1501", "cuhksysu", "dukemtmcreid", "msmt17", "cuhk03", "veri776", "vehicleid"],
+    "kaggle-4+veh": ["market1501", "cuhksysu", "dukemtmcreid", "cuhk03", "veri776", "vric"],
+    "paper-5+veh": ["market1501", "cuhksysu", "dukemtmcreid", "msmt17", "cuhk03", "veri776", "vric"],
 }[PROTOCOL]
 
 # ---- vehicle domains (not in the PAD paper; see the "Vehicle extension" notes in the report) ----
 # Input size stays 256x128 for every domain so the person steps keep PAD's exact settings (vehicles are squeezed).
 VEHICLE_PROMPT_WORD = "vehicle"   # text prompt "A photo of a X X X X vehicle." on vehicle domains (as CLIP-ReID does)
-# VehicleID's training set is 110,178 images / 13,164 IDs (8.5x Market). One lifelong step must finish inside one
-# Kaggle session, so by default a fixed random subset of identities is used (all their images). None = all IDs.
-VEHICLEID_TRAIN_IDS = 4000        # ~33k images, about the size of VeRi-776's training set
-VEHICLEID_STEP_TEST_SIZE = 800    # test list used for the after-each-step evaluation (standard "Small")
-VEHICLEID_FINAL_SIZES = (800, 1600, 2400)   # Small / Medium / Large, evaluated on the final model
-VEHICLEID_FINAL_REPEATS = 10      # standard protocol: random gallery (1 image per ID) repeated 10 times
+# VRIC trains on all 2,811 identities (54,808 images) by default. Set a number to use a fixed random subset of
+# identities instead (e.g. if a session is too short).
+VRIC_TRAIN_IDS = None
 SKIP_MISSING_DOMAINS = True  # True: leave out any domain whose data isn't attached (with a warning) instead of stopping
 RUN_UNSEEN_EVAL = True      # evaluate the final model on the unseen datasets that are available
 # Unseen test sets that are publicly downloadable (no request form) are fetched automatically:

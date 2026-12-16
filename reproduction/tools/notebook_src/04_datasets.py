@@ -852,59 +852,76 @@ class VeRi776(BaseImageDataset):
         return [(p, self.pid_begin + (pid2label[pid] if relabel else pid), cam - 1, 0) for p, pid, cam in parsed]
 
 
-class VehicleID(BaseImageDataset):
-    """[vehicle extension] PKU VehicleID (Liu et al., CVPR 2016): image/<name>.jpg + train_test_split/
-    {train_list.txt, test_list_800.txt, test_list_1600.txt, test_list_2400.txt}, lines "<name> <vehicle id>".
+class VRIC(BaseImageDataset):
+    """[vehicle extension] VRIC, Vehicle Re-Identification in Context (Kanaci, Zhu & Gong, GCPR 2018): 60,430
+    images of 5,622 vehicles from 60 UA-DETRAC traffic cameras, with real resolution, blur, weather and light changes.
+    Official split: train 2,811 IDs / 54,808 images; test = 2,811 probe images vs 2,811 gallery images (one per
+    vehicle on each side), single-shot ranking.
 
-    Training: train_list.txt, optionally restricted to a fixed random subset of `train_ids` identities (seed 0).
-    Test (standard protocol): for the chosen test list, ONE random image per vehicle forms the gallery and all its
-    other images are queries; repeated with different random galleries (split_id) and averaged. Queries get camid 0
-    and gallery images camid 1, so the evaluator's same-camera filter removes nothing (VehicleID has no cameras)."""
+    Layouts accepted (Kaggle copies differ):
+      1. official: {train,probe,gallery}_images/ + vric_{train,probe,gallery}.txt with lines "<name> <id> <cam>";
+      2. per-identity folders: {train,probe,gallery}_images/<id>/*.jpg;
+      3. flat folders whose file names start with the id: "<id>_....jpg".
+    Probe images get camid 0 and gallery images camid 1, so the evaluator's same-id same-camera filter removes
+    nothing: in VRIC every probe has exactly one true match in the gallery."""
 
-    dataset_dir = "vehicleid"
+    dataset_dir = "vric"
 
-    def __init__(self, root: str = "", verbose: bool = True, split_id: int = 0, seed: int = 123,
-                 test_size: int = 800, train_ids=None, **kwargs):
-        d = osp.join(root, self.dataset_dir)
-        self.img_dir = osp.join(d, "image")
-        split_dir = osp.join(d, "train_test_split")
-        for p in (self.img_dir, osp.join(split_dir, "train_list.txt")):
-            if not osp.exists(p):
-                raise RuntimeError(f"'{p}' is not available")
-        tr = self._read(osp.join(split_dir, "train_list.txt"))
-        vids = sorted({v for _, v in tr})
+    def __init__(self, root: str = "", verbose: bool = True, train_ids=None, **kwargs):
+        self.d = osp.join(root, self.dataset_dir)
+        self._id_map = {}
+        tr = self._split("train")
+        vids = sorted({v for _, v, _ in tr})
         if train_ids and int(train_ids) < len(vids):
             keep = set(random.Random(0).sample(vids, int(train_ids)))
-            tr = [(n, v) for n, v in tr if v in keep]
-        lab = {v: i for i, v in enumerate(sorted({v for _, v in tr}))}
-        train = [(self._path(n), lab[v], 0, 0) for n, v in tr]
+            tr = [t for t in tr if t[1] in keep]
+        lab = {v: i for i, v in enumerate(sorted({v for _, v, _ in tr}))}
+        train = [(p, lab[v], c, 0) for p, v, c in tr]
+        query = [(p, v, 0, 0) for p, v, _ in self._split("probe")]
+        gallery = [(p, v, 1, 0) for p, v, _ in self._split("gallery")]
+        layout = getattr(self, "_layout", "?")
+        self._finalize(train, query, gallery, f"VRIC ({layout} layout)", verbose)
 
-        te = self._read(osp.join(split_dir, f"test_list_{int(test_size)}.txt"))
-        by_vid = defaultdict(list)
-        for n, v in te:
-            by_vid[v].append(n)
-        rng = random.Random(int(seed) * 1000 + int(split_id))
-        query, gallery = [], []
-        for v in sorted(by_vid):
-            names = sorted(by_vid[v])
-            g = rng.randrange(len(names))
-            for i, n in enumerate(names):
-                (gallery if i == g else query).append((self._path(n), v, 1 if i == g else 0, 0))
-        tag = f"VehicleID (train {len(lab)} IDs; test {test_size}, random gallery #{split_id})"
-        self._finalize(train, query, gallery, tag, verbose)
+    def _vid(self, raw):
+        raw = str(raw)
+        if raw.isdigit():
+            return int(raw)
+        return self._id_map.setdefault(raw, 10_000_000 + len(self._id_map))
 
-    @staticmethod
-    def _read(path):
+    def _split(self, split):
+        img_dir = osp.join(self.d, f"{split}_images")
+        lst = osp.join(self.d, f"vric_{split}.txt")
+        if not osp.isdir(img_dir):
+            raise RuntimeError(f"'{img_dir}' is not available")
         out = []
-        with open(path) as f:
-            for line in f:
-                parts = line.split()
-                if len(parts) >= 2:
-                    out.append((parts[0], int(parts[1])))
+        if osp.isfile(lst):                                   # 1. official list files
+            self._layout = "official list"
+            with open(lst) as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        cam = int(parts[2]) if len(parts) > 2 and parts[2].lstrip("-").isdigit() else 0
+                        out.append((osp.join(img_dir, parts[0]), self._vid(parts[1]), cam))
+            return out
+        exts = (".jpg", ".jpeg", ".png", ".bmp")
+        subdirs = sorted((e for e in os.scandir(img_dir) if e.is_dir()), key=lambda e: e.name)
+        if subdirs:                                           # 2. one folder per identity
+            self._layout = "per-identity folders"
+            for e in subdirs:
+                for fn in sorted(os.listdir(e.path)):
+                    if fn.lower().endswith(exts):
+                        out.append((osp.join(e.path, fn), self._vid(e.name), 0))
+            return out
+        pat = re.compile(r"^([0-9]+)[_-]")                    # 3. id-prefixed file names
+        for fn in sorted(os.listdir(img_dir)):
+            m = pat.match(fn)
+            if m and fn.lower().endswith(exts):
+                out.append((osp.join(img_dir, fn), int(m.group(1)), 0))
+        self._layout = "id-prefixed file names"
+        if not out:
+            raise RuntimeError(f"VRIC: could not read identities from {img_dir} (no vric_{split}.txt, no per-ID "
+                               "folders, no id-prefixed names). Set DATA_OVERRIDES['vric'] or check the upload.")
         return out
-
-    def _path(self, name):
-        return osp.join(self.img_dir, name if name.lower().endswith((".jpg", ".png")) else name + ".jpg")
 
 
 _FACTORY = {
@@ -912,7 +929,7 @@ _FACTORY = {
     "cuhk03": CUHK03, "lpw_s2": LPW_S2,
     "cuhk01": CUHK01, "cuhk02": CUHK02, "grid": GRID, "ilids": ILIDS, "prid": PRID, "sensereid": SenseReID,
     "viper": VIPeR,
-    "veri776": VeRi776, "vehicleid": VehicleID,
+    "veri776": VeRi776, "vric": VRIC,
 }
 
 
@@ -924,6 +941,6 @@ def build_dataset(name, cfg, verbose=True):
         return GenericMarketStyle(root=root, name=name, verbose=verbose)
     if name == "cuhk03" and not glob.glob(osp.join(d, "bounding_box_train", "*.jpg")):
         return GenericMarketStyle(root=root, name=name, verbose=verbose)
-    if name == "vehicleid":
-        kw.update(test_size=int(cfg.EVAL.get("VID_SIZE", VEHICLEID_STEP_TEST_SIZE)), train_ids=VEHICLEID_TRAIN_IDS)
+    if name == "vric":
+        kw.update(train_ids=VRIC_TRAIN_IDS)
     return _FACTORY[name](root=root, verbose=verbose, **kw)
