@@ -88,7 +88,8 @@ if steps:
         print(f"Person-Avg mAP: {pb:.1f} after {SHORT[paper_step]} -> {pa:.1f} final ({pa - pb:+.1f} from learning vehicles)")
         print(f"Vehicle-Avg mAP (final): {va:.1f} | All-Avg mAP (final, {len(persons) + len(vehicles)} domains): "
               f"{np.mean([res[final][d][0] for d in persons + vehicles]):.1f}")
-        print("Values are mAP / Rank-1 (%). VRIC: official single-shot test (2,811 probe vs 2,811 gallery).")
+        print("Values are mAP / Rank-1 (%). VRIC: single-shot test (one query and one gallery image per test vehicle;\n"
+              "the Kaggle copy has no official test split, so half of its vehicles are held out, see the data cell).")
 
     tsc = osp.join(OUT_DIR, "final_eval_trained_slots.csv")
     if osp.exists(tsc):

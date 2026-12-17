@@ -229,6 +229,13 @@ def evaluate_domains(model, eval_domains, trained_domain, csv_out=None, extra_cf
 
 # %%
 SEQ_CSV = osp.join(OUT_DIR, "seq_eval.csv")
+if RESUME and not osp.exists(SEQ_CSV):   # reuse the evaluations of an attached previous run (no re-evaluation)
+    for _d in ALL_INPUT_DIRS:
+        _q = osp.join(_d, "seq_eval.csv")
+        if "pad_outputs" in _d.lower() and osp.isfile(_q):
+            shutil.copy(_q, SEQ_CSV)
+            print(f"[resume] copied {_q} -> {SEQ_CSV}")
+            break
 
 
 def _done_evals():

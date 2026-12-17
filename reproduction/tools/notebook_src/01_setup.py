@@ -29,8 +29,9 @@
 # * After every step the notebook evaluates all domains seen so far (mAP / Rank-1). No stored exemplars are used.
 # * **Vehicle testing.** Each vehicle dataset uses its standard protocol:
 #   * VeRi-776: 1,678 queries against 11,579 gallery images; same-camera matches of the same vehicle are removed.
-#   * VRIC: the official single-shot test, 2,811 probe images against 2,811 gallery images (one image per vehicle on
-#     each side, 2,811 test vehicles); Rank-1 / Rank-5 / mAP.
+#   * VRIC: single-shot test, one query and one gallery image per test vehicle; Rank-1 / Rank-5 / mAP.
+#     * Official release: 2,811 probe vs 2,811 gallery images.
+#     * Kaggle copy (no test split): about 1,400 held-out vehicles, earliest vs latest frame.
 # * **Unseen domains (optional):** CUHK01, CUHK02, GRID, i-LIDS, PRID, SenseReID, and VIPeR. None of these are on
 #   Kaggle, so this part is skipped automatically unless you upload them.
 #
@@ -71,7 +72,7 @@
 # | Step | Domain | Source | Notes |
 # |---|---|---|---|
 # | 5 | VeRi-776 | Kaggle [`abhyudaya12/veri-vehicle-re-identification-dataset`](https://www.kaggle.com/datasets/abhyudaya12/veri-vehicle-re-identification-dataset) | standard `image_train/ image_query/ image_test/` (37,778 / 1,678 / 11,579 images; this copy worked in the OG-ReID notebook) |
-# | 6 | VRIC | Kaggle [`starkking07/vehicle-reidentification-in-context`](https://www.kaggle.com/datasets/starkking07/vehicle-reidentification-in-context) | official layout `train_images/ probe_images/ gallery_images/` + `vric_train.txt / vric_probe.txt / vric_gallery.txt` (lines `name id cam`); 2,811 train IDs / 54,808 images; test 2,811 probe vs 2,811 gallery. Per-ID sub-folders are also accepted. This Kaggle copy has not been opened yet: if its layout is not recognised, the data cell prints its folder tree. If VRIC is not attached, the sequence ends after VeRi-776 |
+# | 6 | VRIC | Kaggle [`starkking07/vehicle-reidentification-in-context`](https://www.kaggle.com/datasets/starkking07/vehicle-reidentification-in-context) | this copy is `vric/<id>/*.jpg`: 2,811 vehicle folders (the size of the official training part) and **no probe/gallery split**. The notebook splits the vehicles 50/50 (seed 0). Per test vehicle, the earliest frame is the query and the latest frame the gallery image, mimicking VRIC's single-shot test. The official layout (`train_images/ probe_images/ gallery_images/` + `vric_*.txt`) is used instead if you attach it. If VRIC is not attached, the sequence ends after VeRi-776 |
 #
 # **Do not attach `achrafabid7/msmt17`:** despite its name it contains a pretrained CLIP-ReID *model*, not images.
 #
@@ -160,6 +161,9 @@ VEHICLE_PROMPT_WORD = "vehicle"   # text prompt "A photo of a X X X X vehicle." 
 # VRIC trains on all 2,811 identities (54,808 images) by default. Set a number to use a fixed random subset of
 # identities instead (e.g. if a session is too short).
 VRIC_TRAIN_IDS = None
+# The Kaggle VRIC copy has only one folder per vehicle (2,811 IDs, the official training part) and no test split.
+# It is then split by identity: this fraction of vehicles is held out for testing (seed 0).
+VRIC_TEST_FRACTION = 0.5
 SKIP_MISSING_DOMAINS = True  # True: leave out any domain whose data isn't attached (with a warning) instead of stopping
 RUN_UNSEEN_EVAL = True      # evaluate the final model on the unseen datasets that are available
 # Unseen test sets that are publicly downloadable (no request form) are fetched automatically:

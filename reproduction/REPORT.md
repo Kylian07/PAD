@@ -396,7 +396,7 @@ VehicleID, the other common benchmark, is not on Kaggle (licence request at PKU)
 | Dataset | Train | Test protocol | Source |
 |---|---|---|---|
 | VeRi-776 (20 cameras) | 576 IDs, 37,778 images | 1,678 queries vs 11,579 gallery images (200 IDs); same-vehicle same-camera matches removed | Kaggle `abhyudaya12/veri-vehicle-re-identification-dataset` |
-| VRIC (60 cameras, UA-DETRAC traffic video) | 2,811 IDs, 54,808 images (all used; `VRIC_TRAIN_IDS` can subsample) | official single-shot test: 2,811 probe vs 2,811 gallery images (one per vehicle on each side) | Kaggle `starkking07/vehicle-reidentification-in-context` |
+| VRIC (60 cameras, UA-DETRAC traffic video) | the Kaggle copy holds only `vric/<id>/` folders (2,811 vehicles, the size of the official training part). The notebook splits them 50/50 by identity (seed 0); the official layout is used instead if attached | single-shot test like the official one: per test vehicle, earliest frame = query, latest frame = gallery (largest time gap) | Kaggle `starkking07/vehicle-reidentification-in-context` |
 
 **Design choices**, each kept as close to PAD as possible:
 
@@ -406,7 +406,7 @@ VehicleID, the other common benchmark, is not on Kaggle (licence request at PKU)
 | Text prompt | "A photo of a X X X X **vehicle**." on vehicle domains | as CLIP-ReID does for its vehicle datasets; "vehicle" is a single CLIP token (id 5299), so the template length is unchanged |
 | VA-Prompt slots | 4 new slots per vehicle domain | `kaggle-4` uses 8+8+8+4 = 28 of 36 slots, so the pool ends exactly full (36). `paper-5` already uses 36, so `paper-5+veh` enlarges the pool to 44, which slightly changes the person steps |
 | Schedule, losses, KD | PAD's shared per-domain settings (stage 1: 12 epochs; stage 2: 25 epochs; TEXKD + VISKD; last-4-block unfreezing) | no vehicle-specific tuning |
-| VRIC layout | official list files, per-identity folders or id-prefixed names are all read | the Kaggle copy has not been opened yet; unrecognised layouts print their folder tree |
+| VRIC layout | Kaggle by-identity folders (our split), official list files, per-split identity folders, or id-prefixed names | the Kaggle copy has no official test split, so VRIC numbers are not comparable to published VRIC results |
 
 **What is reported:**
 * the usual matrix (all seen domains after every step);
@@ -414,10 +414,90 @@ VehicleID, the other common benchmark, is not on Kaggle (licence request at PKU)
   forgetting caused by learning a new category: Person-Avg Δ;
 * the vehicle results when just learned and at the end (VeRi-776 forgetting after VRIC);
 * Vehicle-Avg and All-Avg;
-* VRIC Rank-1, Rank-5 and mAP of the final model with the official single-shot test.
+* VRIC Rank-1, Rank-5 and mAP with the single-shot test described above.
 
 **Run time.** About 11–14 h on one T4, so 2 sessions; the second session resumes after the last finished domain.
 Without VRIC attached, the sequence ends after VeRi-776.
+
+### 8.4 Our run with the vehicle extension (Kaggle, one T4, `kaggle-4+veh`, `RUN_MODE="full"`, seed 42)
+**What ran:** Market → CUHK-SYSU → Duke → CUHK03 → VeRi-776 in one session, **9 h 38 min**. Step times:
+
+| Step | Time |
+|---|---|
+| Market | 59 min |
+| CUHK-SYSU | 1 h 57 |
+| Duke | 1 h 37 |
+| CUHK03 | 42 min |
+| VeRi-776 | 3 h 42 |
+
+VeRi-776 matched the standard statistics exactly: 576 IDs / 37,778 train, 1,678 query, 11,579 gallery. VRIC was
+**not** used. The Kaggle copy turned out to be `vric/<id>/*.jpg`, i.e. 2,811 vehicle folders and no probe/gallery
+split, a layout the notebook did not yet read. It now does (§8.3), so the next session trains only the VRIC step.
+
+**mAP / Rank-1 (%) after each step:**
+
+| After step | Market | CUHK-SYSU | Duke | CUHK03 | VeRi-776 | Avg |
+|---|---|---|---|---|---|---|
+| Market | 85.5 / 93.1 | – | – | – | – | 85.5 / 93.1 |
+| CUHK-SYSU | 82.5 / 91.7 | 94.1 / 94.8 | – | – | – | 88.3 / 93.2 |
+| Duke | 74.9 / 88.4 | 90.7 / 91.8 | 73.8 / 84.0 | – | – | 79.8 / 88.1 |
+| CUHK03 | 78.6 / 89.6 | 92.1 / 93.0 | 65.7 / 79.1 | 67.7 / 70.2 | – | 76.0 / 83.0 |
+| VeRi-776 | 63.3 / 80.7 | 84.5 / 86.4 | 55.1 / 71.9 | 44.6 / 46.6 | 65.8 / 88.5 | 62.7 / 74.8 |
+
+**1. The person part replicates PAD again.**
+* After CUHK03: 76.0 mAP / 83.0 R1, against the paper's 77.2 / 83.9 (−1.2 / −0.9).
+* The earlier `kaggle-4` run (§8.2) gave 76.5 / 83.6 with the same seed. The ≈0.5 mAP gap between the two runs is
+  GPU non-determinism, about the paper's own ±0.49 seed spread.
+* Duke is again the weakest domain (−5.4 here, −4.4 before). Seen twice, this looks systematic rather than noise:
+  the missing MSMT17 step is the likely cause (§8.2, point 3).
+
+**2. Learning vehicles costs the person domains a lot.** Person-Avg mAP after CUHK03 vs after VeRi-776:
+
+| Domain | Δ mAP |
+|---|---|
+| Market | −15.4 |
+| CUHK-SYSU | −7.6 |
+| Duke | −10.6 |
+| CUHK03 | −23.0 |
+| **Person-Avg** | **−14.1 (76.0 → 61.9)** |
+
+For comparison, the largest single-step loss *between person domains* was ≈8 mAP (Duke after CUHK03; Market after
+Duke). So one cross-category step causes roughly **2–3× the forgetting of a person→person step**:
+* CUHK03, the most recent and smallest set, suffers most;
+* CUHK-SYSU, with many identities and the most varied scenes, suffers least.
+
+**3. Generalisation to unseen person datasets also drops.** Final model of this run vs the final model of the
+`kaggle-4` run (§8.2, a different run, same settings):
+
+| Set | This run (after VeRi-776), R1 / mAP | `kaggle-4` run (after CUHK03), R1 / mAP |
+|---|---|---|
+| GRID | 26.7 / 36.4 | 44.2 / 54.9 |
+| i-LIDS | 64.0 / 73.9 | 77.2 / 83.9 |
+
+**4. The vehicle domain itself is learned reasonably well.** VeRi-776 reaches 65.8 mAP / 88.5 R1 at 256×128, with
+only prompts and the last 4 ViT blocks trainable. That is well below single-dataset vehicle models (typically
+80+ mAP at 256×256), but Rank-1 is high.
+
+**5. The unused prompt slots do not matter.** Evaluating with only the 32 trained slots (pool not full because
+VRIC was missing) changes every domain by ≤ 1.1 mAP.
+
+**Likely reasons for the large cross-category forgetting.** These are hypotheses, each testable with the existing
+switches:
+* **Distillation only sees the current domain.** TEXKD and VISKD compare old and new model outputs on *vehicle*
+  images. With no exemplars, nothing constrains the person feature manifold directly, and vehicle images are far
+  from it.
+* **More updates.** The VeRi-776 step has 37,778 images × 25 stage-2 epochs, the longest step of the run. Drift grows
+  with the number of updates of the 4 unfrozen blocks.
+* **Prompt routing has no category separation.** VA-Prompt keys are not pulled towards their queries (§7.2), so person
+  images can select vehicle slots and the reverse.
+* **Squeezed inputs.** 256×128 vehicle crops need a larger shift in the shared features than person crops do.
+
+**Next experiments:**
+* fewer unfrozen blocks or epochs for vehicle steps (`UNFREEZE.LAST_BLOCKS`, `SOLVER.STAGE2.MAX_EPOCHS` in
+  `DOMAIN_OVERRIDES["veri776"]`);
+* larger `DISTILL.LAMBDA_FEAT` and `LAMBDA_LOGIT`;
+* routing analysis: which slots person vs vehicle images select;
+* the reverse order (vehicles first).
 
 ## 9. Suggested follow-up experiments (cheap, informative)
 

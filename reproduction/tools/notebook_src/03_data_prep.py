@@ -464,6 +464,24 @@ if src:
             _symlink(hits[0], osp.join(dst, lf))
     PREPARED["vric"] = dst
     print(f"[data] vric          <- {src}")
+else:
+    # Kaggle copy starkking07/vehicle-reidentification-in-context: vric/<id>/*.jpg (one folder per vehicle, no split)
+    def _vric_by_id(d):
+        rel = osp.relpath(d, INPUT_ROOT).lower()
+        if "vric" not in rel and "reidentification-in-context" not in rel:
+            return False
+        try:
+            subs = [e for e in os.scandir(d) if e.is_dir() and e.name.isdigit()]
+        except OSError:
+            return False
+        return len(subs) >= 20 and _has_images(subs[0].path)
+
+    src = DATA_OVERRIDES.get("vric_by_id") or _find(_vric_by_id)
+    if src:
+        dst = osp.join(DATA_ROOT, "vric"); os.makedirs(dst, exist_ok=True)
+        _symlink(src, osp.join(dst, "by_id"))
+        PREPARED["vric"] = dst
+        print(f"[data] vric          <- {src}  (one folder per vehicle; split into train/test identities here)")
 
 
 # %%

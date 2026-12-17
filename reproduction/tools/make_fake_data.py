@@ -79,13 +79,10 @@ for sub, pids, n in (("image_train", range(1, 25), 4), ("image_test", range(100,
         for k in range(n):
             cam = (k % 4) + 2 if sub != "image_query" else 1
             img(osp.join(v, sub, f"{pid:04d}_c{cam:03d}_{k:08d}_0.jpg"), size=(64, 64))
-vr = f"{R}/vehicle-reidentification-in-context/VRIC"   # official VRIC layout with list files
-for split, pids, n in (("train", range(1, 25), 4), ("probe", range(500, 520), 1), ("gallery", range(500, 520), 1)):
-    with open(osp.join(vr, f"vric_{split}.txt") if osp.isdir(vr) else (os.makedirs(vr) or osp.join(vr, f"vric_{split}.txt")), "w") as f:
-        for pid in pids:
-            for k in range(n):
-                name = f"{pid}_{split}_{k}.jpg"; cam = k + (1 if split == "gallery" else 0)
-                img(osp.join(vr, f"{split}_images", name), size=(64, 64)); f.write(f"{name} {pid} {cam}\n")
+vr = f"{R}/datasets/starkking07/vehicle-reidentification-in-context/vric"   # Kaggle copy: one folder per vehicle
+for pid in range(0, 40):
+    for k in range(1 + pid % 5):
+        img(osp.join(vr, str(pid), f"MVI_{20011 + pid % 3}_{pid:03d}_img{k * 7 + 1:05d}.jpg"), size=(64, 64))
 # tiny CLIP-shaped random weights (2 visual layers, 1 text layer; real widths 768/512)
 sd = {}
 W, TW = 768, 512

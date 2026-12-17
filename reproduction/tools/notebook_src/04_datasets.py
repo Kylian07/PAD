@@ -863,13 +863,22 @@ class VRIC(BaseImageDataset):
       2. per-identity folders: {train,probe,gallery}_images/<id>/*.jpg;
       3. flat folders whose file names start with the id: "<id>_....jpg".
     Probe images get camid 0 and gallery images camid 1, so the evaluator's same-id same-camera filter removes
-    nothing: in VRIC every probe has exactly one true match in the gallery."""
+    nothing: in VRIC every probe has exactly one true match in the gallery.
+
+    Kaggle copy `starkking07/vehicle-reidentification-in-context` ships only ONE folder, vric/<id>/*.jpg, with 2,811
+    identity folders (= the size of the official training set) and no probe/gallery split. For that layout
+    (linked as `by_id/`), the identities are split once (seed 0) into train and test halves (`VRIC_TEST_FRACTION`).
+    The test mimics VRIC's single-shot protocol: per test vehicle, the EARLIEST frame is the probe and the LATEST
+    frame (largest time gap, so the most change in scale/blur/light) is the gallery image. File names are
+    UA-DETRAC frames, MVI_<video>_<track>_img<frame>.jpg. This is our split, not the official test set."""
 
     dataset_dir = "vric"
 
     def __init__(self, root: str = "", verbose: bool = True, train_ids=None, **kwargs):
         self.d = osp.join(root, self.dataset_dir)
         self._id_map = {}
+        if osp.isdir(osp.join(self.d, "by_id")):
+            return self._init_by_id(verbose, train_ids)
         tr = self._split("train")
         vids = sorted({v for _, v, _ in tr})
         if train_ids and int(train_ids) < len(vids):
@@ -881,6 +890,36 @@ class VRIC(BaseImageDataset):
         gallery = [(p, v, 1, 0) for p, v, _ in self._split("gallery")]
         layout = getattr(self, "_layout", "?")
         self._finalize(train, query, gallery, f"VRIC ({layout} layout)", verbose)
+
+    def _init_by_id(self, verbose, train_ids):
+        root = osp.join(self.d, "by_id")
+        exts = (".jpg", ".jpeg", ".png", ".bmp")
+        frame = re.compile(r"MVI_(\d+)_(\d+)_img(\d+)", re.I)
+
+        def key(fn):
+            m = frame.search(fn)
+            return (int(m.group(1)), int(m.group(3)), fn) if m else (0, 0, fn)
+        ids = {}
+        for e in sorted((e for e in os.scandir(root) if e.is_dir()), key=lambda e: e.name):
+            fs = sorted((f for f in os.listdir(e.path) if f.lower().endswith(exts)), key=key)
+            if fs:
+                ids[self._vid(e.name)] = [osp.join(e.path, f) for f in fs]
+        vids = sorted(ids)
+        test_ids = set(random.Random(0).sample(vids, int(round(len(vids) * VRIC_TEST_FRACTION))))
+        train_vids = [v for v in vids if v not in test_ids]
+        if train_ids and int(train_ids) < len(train_vids):
+            train_vids = sorted(random.Random(1).sample(train_vids, int(train_ids)))
+        lab = {v: i for i, v in enumerate(train_vids)}
+        train = [(p, lab[v], 0, 0) for v in train_vids for p in ids[v]]
+        query, gallery = [], []
+        for v in sorted(test_ids):
+            paths = ids[v]
+            if len(paths) >= 2:
+                query.append((paths[0], v, 0, 0))
+            gallery.append((paths[-1], v, 1, 0))     # single-image vehicles stay in the gallery as distractors
+        self._layout = "Kaggle by-identity folders, our split"
+        self._finalize(train, query, gallery, f"VRIC ({self._layout}: {len(train_vids)} train / {len(test_ids)} test IDs)",
+                       verbose)
 
     def _vid(self, raw):
         raw = str(raw)
